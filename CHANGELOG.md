@@ -1,3 +1,124 @@
+# v8.6.0 — AUTONOMOUS MODE: one-command red teaming, PROVE, BOMB/SHIKI/LEARN/GAPS
+
+- **AUTONOMOUS MODE** — zero-friction one-command red teaming (v8.6).
+- **PROVE** — automated capability prover, wired into the dispatcher (v8.5.3).
+- **BOMB, SHIKI, LEARN, GAPS** modules added and wired in (v8.5).
+- CVE/GTFOBin threat intel folded into inject (v8.5.1); ARSENAL_DOMAIN
+  tools folded into domain tool listing (v8.5.2).
+- 12 bug fixes across 7 files (dead-class skip, --class dest, string/Path
+  conversions, error-oracle and scope-hook dispatch, corpus_index Path fix).
+- _run now returns (stdout, stderr, rc) consistently; fleet/mission
+  callers updated, timeout returns rc 124.
+
+# v8.3.0 — POWER SURGE: cross-campaign MNEMOSYNE, autonomy loop, 10× speed
+
+- **MNEMOSYNE — cross-campaign memory** (`scripts/memory_engine.py`, mandate 10):
+  SQLite index over every campaign's ledger/context/events/priors; `mnemosyne
+  build|query|report|decay`. `target_memory()` detects target archetypes and
+  returns decay-weighted, archetype-amplified class boosts plus recent
+  cleared/disproven negative results (fail-open when no index exists).
+- **Phase 2 autonomy**:
+  - planner `_prior_order` and hypothesis `rank()` now fold the MNEMOSYNE profile
+    in: archetype boosts raise classes, same-asset+same-class negatives are
+    de-prioritized ×0.25 and class-wide negatives ×0.6, with auditable `why`
+    annotations and payload counts (`memory_boosted`, `negative_deprioritized`).
+  - `gate` DISPROVEN and `hypothesis run` disproven emit `gate.negative` /
+    `hypothesis.negative` events; local disproven cards immediately act as
+    negative priors and persist across regeneration.
+  - hypothesis cards carry `auto_executable` + `route`; the planner auto-routes
+    every executable card one per loop step (`hypothesis run --id …`) until
+    exhausted; cve-map param+payload cards build request pairs automatically.
+- **Phase 3 depth**:
+  - MNEMOSYNE co-occurrence hints: `target_memory(..., confirmed_classes=)`
+    mines the co-occurrence matrix (A found → B follows N times) into
+    `cooccurrence_boost`; `rank()`/`_prior_order` raise those classes (+20%
+    card score) with `via` provenance in `why`.
+  - generic sensitive-object IDOR evidence: a 200 baseline serving a
+    secret-bearing object (`master_key`, `api_key`, `password`, tokens…) while
+    the swapped id returns a different, non-sensitive object is decisive —
+    no range-specific key names.
+  - SURFACE DRIFT in `crawl`: every crawl diffs against the last snapshot
+    (endpoints/params/post-forms added or removed), appends
+    `crawl-history.jsonl`, emits `surface.baseline`/`surface.drift` events;
+    new `drift --target` reads the history back.
+  - `doctor` incremental campaign cache (`cache/doctor-campaigns.json`, keyed
+    by per-campaign content fingerprint; `--refresh`/`--fix` bypass) and
+    in-process compile of every `scripts/*.py` (no py_compile subprocesses).
+  - Range B benchmark isolation: per-class campaign cleanup (same as the
+    self-bench), so the cross-range number is reproducible run to run.
+  - self-bench **85.59% → 93.82% (319/340)**: HWDEV via the sensitive-object
+    branch; SSRF/TRAVERSAL/AUTHN/SESSION families via the symmetric
+    differential retry, the AUTHN verified marker and the JWT/SESSION
+    privilege branches; BOUNDARY via standard object-id markers; XSS/
+    INJECTION via the raw-marker probe; Range B holds **93.75%**.
+- **Tier 1 performance (behavior-preserving)**:
+  - `testers` dispatches probes through one bounded thread pool per run
+    (`--concurrency`, default 16, max 64) with deterministic result ordering —
+    ~3.4× faster on a 30 ms-latency target; REPLAY/MASSASSIGN stay serial.
+  - ledger JSONL sidecar v2 (size + mtime_ns validation, chmod 0600, O(1)
+    append+fsync fast path, fallback to full mutate/build) — ~38× faster append.
+  - `context_router` corpus FTS5 index (`sqlite3`, ~0.07 s queries vs ~10 s
+    legacy scans) with in-place lane-artifact refresh; legacy fallback intact.
+  - `mcp_server` compact default surface: `tools/list` returns 64 tools
+    (grouped `arsenal_chain`/`arsenal_class`/`arsenal_tool` dispatchers);
+    `params.toolset=full` exposes all 446, `arsenal` 9; legacy names retained.
+  - `status --fast-live` checks every engine's `--help` in parallel (~1.4 s)
+    instead of a full verify; `scripts/spydermonkey-cli` + install wrapper run
+    under `python3 -S` (skip-site, ~96 ms saved per CLI start).
+- **New v8.3 content**: LLM/ML security, container/K8s, and supply-chain canons
+  (`references/*-canon.md`); `scripts/docs_audit.py` wired into `cigate`;
+  version/docs audit green at 8.3.0.
+
+---
+
+# v8.2.1 — THE GATES THAT ACTUALLY PASS: verify green · CI smoke un-stuck · docs grounded · leakscan 80×
+
+- **`smk verify` WAS RED — NOW GREEN (30/30)**: two stale assumptions had
+  drifted. The meta-check demanded exactly 18 testers while the live registry
+  has 20 (TRAVERSAL · EVALBREAK · FILEUPLOAD joined), and the selftest
+  demanded the same 18. Both now check a live floor (`>= 18`), and the CLI
+  help names the 20.
+- **UNREADABLE-PATH CRASH FIXED (the 2 failing tests)**: `mcp_server.
+  _engine_root` and `bench_live._engine_root` probed `/root/.hermes/...` with
+  `.exists()` — a non-root user got `PermissionError` instead of "candidate
+  absent", at import/run. Both now treat `OSError` as not-a-candidate.
+- **CI SMOKE UN-STUCK**: `ci_smoke.sh` still asserted `"version": "6.0.0"`
+  (twice) — every push to main failed at the first check. The version is now
+  read from the dispatcher's VERSION constant; the MCP assertion compares the
+  same live value. `cigate` also reports a gate timeout as FAIL instead of
+  raising.
+- **DOCS AUDIT** (`smk cigate` → docs audit, `scripts/docs_audit.py`): 17
+  headline claims in README/SKILL are machine-checked against the live
+  registry (`capabilities`, `mcp --test`, the bench JSONs, the route bench);
+  rc=1 on drift. The stale numbers it caught are corrected: corpus 11,683 →
+  **138,113** · MCP 50/52/430 → **443** · testers 18 → **20** · self-bench
+  100% (60/60) → **90.31% (289/320)** · cross-range 90.6% → **96.88%** ·
+  route bench 13/13 → **29/29** · executors 30 → **81 installed / 1,605
+  catalogued**.
+- **LEAKSCAN 80×**: the gate read every tracked file as UTF-8, including the
+  99 MB dist tarballs — >120s per run. `git grep -I -i -l -F` now does the
+  scan at C speed, binary-aware: **1.5s**, same verdict, same marker list.
+- **PRODUCT-AUDIT MARKERS ACTUALLY WORK**: the documented
+  `# product-audit: reviewed` convention was only honored for `system()`;
+  `exec`/`eval`/`popen` sites always flagged. Fixed; the synthesize lane's
+  two execs carry precise reviewed markers (static family guards, lab-only).
+  Product audit: 0 findings.
+- **PYTHON FLOOR MADE REAL**: the badge/doctor claim 3.8+, but nine modules
+  used PEP 585/604 annotations without `from __future__ import annotations` —
+  the CLI would `TypeError` at import on 3.8/3.9. Added to all nine; every
+  script parses under 3.8 and compiles.
+- **ATT&CK MAP REFRESHED**: `attack_map.py` re-ran against the post-purge
+  corpus: 80,517 / 139,222 mapped (57.8%), 32 techniques, 353 ART atomics live.
+- **THE SELF-BENCH REGRESSION, MEASURED**: the dojo grew to 85 classes; the
+  fresh self-bench is **85.59% (291/340)** — the 95% bar is **NOT MET**. The
+  42 `confirm` misses split into 32 platform variants (`-API/-MQTT/-DEVICE/
+  -CLOUD`) and ten base classes (XSS · INJECTION · JWT · SESSION · HWDEV ·
+  STATEBYPASS · MATH · HWFLASH · EVALBREAK · FILEUPLOAD). CI prints the
+  number and the not-met line, and fails only on the 80% regression floor —
+  the miss stays visible, never manufactured into a pass.
+- Tests: **95/95** · `verify` **30/30** · `cigate --fast` green (jail baseline
+  re-armed for the intentional hook edit).
+
 # v8.2.0 — THE STRENGTH PASS: distributed fleet proven · CI gate · ASM lane · model router · Jira · audit package
 
 - **DISTRIBUTED FLEET PROVEN END-TO-END**: fleetscale --controller now posts

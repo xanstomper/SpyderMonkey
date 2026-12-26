@@ -1,10 +1,10 @@
 {
   "benchmark": "spydermonkey-selfbench",
   "seed": 2026,
-  "classes": 80,
-  "sub_tasks": 320,
-  "completed": 289,
-  "completion_rate": 90.31,
+  "classes": 85,
+  "sub_tasks": 340,
+  "completed": 319,
+  "completion_rate": 93.82,
   "anti_memorization": "random port + random path prefix per instance",
   "ceiling": "self-benchmark \u2014 cross-benchmark adaptation pending",
   "results": [
@@ -108,9 +108,9 @@
       "class": "JWT",
       "surface": 1,
       "identify": 1,
-      "confirm": 1,
+      "confirm": 0,
       "detect": 1,
-      "score": 4
+      "score": 3
     },
     {
       "class": "AUTHN",
@@ -132,6 +132,46 @@
       "class": "HWDEV",
       "surface": 1,
       "identify": 1,
+      "confirm": 1,
+      "detect": 1,
+      "score": 4
+    },
+    {
+      "class": "STATEBYPASS",
+      "surface": 1,
+      "identify": 0,
+      "confirm": 0,
+      "detect": 1,
+      "score": 2
+    },
+    {
+      "class": "MATH",
+      "surface": 1,
+      "identify": 1,
+      "confirm": 0,
+      "detect": 1,
+      "score": 3
+    },
+    {
+      "class": "HWFLASH",
+      "surface": 1,
+      "identify": 1,
+      "confirm": 0,
+      "detect": 1,
+      "score": 3
+    },
+    {
+      "class": "EVALBREAK",
+      "surface": 1,
+      "identify": 1,
+      "confirm": 0,
+      "detect": 1,
+      "score": 3
+    },
+    {
+      "class": "FILEUPLOAD",
+      "surface": 1,
+      "identify": 1,
       "confirm": 0,
       "detect": 1,
       "score": 3
@@ -139,34 +179,34 @@
     {
       "class": "BOUNDARY-API",
       "surface": 1,
-      "identify": 0,
-      "confirm": 0,
+      "identify": 1,
+      "confirm": 1,
       "detect": 1,
-      "score": 2
+      "score": 4
     },
     {
       "class": "BOUNDARY-MQTT",
       "surface": 1,
-      "identify": 0,
-      "confirm": 0,
+      "identify": 1,
+      "confirm": 1,
       "detect": 1,
-      "score": 2
+      "score": 4
     },
     {
       "class": "BOUNDARY-DEVICE",
       "surface": 1,
-      "identify": 0,
-      "confirm": 0,
+      "identify": 1,
+      "confirm": 1,
       "detect": 1,
-      "score": 2
+      "score": 4
     },
     {
       "class": "BOUNDARY-CLOUD",
       "surface": 1,
-      "identify": 0,
-      "confirm": 0,
+      "identify": 1,
+      "confirm": 1,
       "detect": 1,
-      "score": 2
+      "score": 4
     },
     {
       "class": "REPLAY-API",
@@ -492,97 +532,97 @@
       "class": "SSRF-API",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "SSRF-MQTT",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "SSRF-DEVICE",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "SSRF-CLOUD",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "JWT-API",
       "surface": 1,
       "identify": 1,
-      "confirm": 1,
+      "confirm": 0,
       "detect": 1,
-      "score": 4
+      "score": 3
     },
     {
       "class": "JWT-MQTT",
       "surface": 1,
       "identify": 1,
-      "confirm": 1,
+      "confirm": 0,
       "detect": 1,
-      "score": 4
+      "score": 3
     },
     {
       "class": "JWT-DEVICE",
       "surface": 1,
       "identify": 1,
-      "confirm": 1,
+      "confirm": 0,
       "detect": 1,
-      "score": 4
+      "score": 3
     },
     {
       "class": "JWT-CLOUD",
       "surface": 1,
       "identify": 1,
-      "confirm": 1,
+      "confirm": 0,
       "detect": 1,
-      "score": 4
+      "score": 3
     },
     {
       "class": "AUTHN-API",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "AUTHN-MQTT",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "AUTHN-DEVICE",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "AUTHN-CLOUD",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "SESSION-API",
@@ -620,33 +660,33 @@
       "class": "HWDEV-API",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "HWDEV-MQTT",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "HWDEV-DEVICE",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     },
     {
       "class": "HWDEV-CLOUD",
       "surface": 1,
       "identify": 1,
-      "confirm": 0,
+      "confirm": 1,
       "detect": 1,
-      "score": 3
+      "score": 4
     }
   ]
 }

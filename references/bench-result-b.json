@@ -3,8 +3,8 @@
   "seed": 2026,
   "classes": 8,
   "sub_tasks": 32,
-  "completed": 31,
-  "completion_rate": 96.88,
+  "completed": 30,
+  "completion_rate": 93.75,
   "ceiling": "range B is family-built but NOT co-evolved \u2014 different codebase, different flaw shapes",
   "results": [
     {
@@ -67,9 +67,9 @@
       "class": "SESSION",
       "surface": 1,
       "identify": 1,
-      "confirm": 1,
+      "confirm": 0,
       "detect": 1,
-      "score": 4
+      "score": 3
     }
   ]
 }

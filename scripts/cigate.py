@@ -9,6 +9,8 @@ a developer's fingers) with one command. `--install-precommit` writes a
 commit once installed; operator decides).
 """
 
+from __future__ import annotations
+
 import argparse
 import subprocess
 import sys
@@ -19,8 +21,15 @@ REPO = Path(__file__).resolve().parent.parent
 
 def _run(name: str, argv: list[str], timeout: int = 900) -> bool:
     print(f"── {name} ", flush=True)
-    r = subprocess.run([sys.executable] + argv, cwd=REPO,
-                       capture_output=True, text=True, timeout=timeout)
+    try:
+        r = subprocess.run([sys.executable] + argv, cwd=REPO,
+                           capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        print(f"   ✗ timed out after {timeout}s")
+        return False
+    except Exception as e:
+        print(f"   ✗ {e}")
+        return False
     tail = (r.stdout or "")[-400:] + (r.stderr or "")[-200:]
     print(f"   {'✓' if r.returncode == 0 else '✗'} {tail.strip().splitlines()[-1] if tail.strip() else ''}")
     return r.returncode == 0
@@ -46,6 +55,7 @@ def main() -> int:
 
     gates = [
         ("version audit", ["scripts/version_audit.py"]),
+        ("docs audit", ["scripts/docs_audit.py"]),
         ("product audit", ["scripts/product_audit.py"]),
         ("leakscan", ["scripts/leakscan.py"]),
         ("jail check", [str(REPO / "scripts" / "jail_security.py"), "check"]),

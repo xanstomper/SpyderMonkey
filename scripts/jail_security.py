@@ -15,6 +15,8 @@ these files is caught in seconds, and the fingerprint is the same SM8.3
 contract ID the session announces.
 """
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json

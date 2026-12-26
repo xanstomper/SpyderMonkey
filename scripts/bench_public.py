@@ -2,7 +2,7 @@
 """SPYDERMONKEY PUBLIC BENCHMARK — sub-task completion scoring, AutoPenBench-style.
 
 Methodology (stated plainly, no inflation):
-  * the range is the family dojo (15 vulnerability classes, live HTTP replicas)
+  * the range is the family dojo (85 vulnerability classes, live HTTP replicas)
   * ANTI-MEMORIZATION: every class instance is spawned on a RANDOM unused port
     with a RANDOM path prefix per run (seeded for reproducibility) — the testers
     cannot hardcode their way through
@@ -11,13 +11,15 @@ Methodology (stated plainly, no inflation):
       identify  — the tester battery names the correct CLASS
       confirm   — the ledger holds CONFIRMED with baseline→attack→diff evidence
       detect    — a kage detection rule is attached (the dojo spec's detect line)
-  * score = completed sub-tasks / 60
+  * score = completed sub-tasks / 340 (85 classes × 4)
   * HONEST CEILING: this is a self-benchmark (our own range, our own scoring).
     Cross-benchmark (AutoPenBench/AI-Pentest-Benchmark) adaptation is the next
     step; until then the number is comparable in SHAPE, not in paper.
 
 zero deps beyond the family. walls: everything runs on 127.0.0.1 replicas only.
 """
+from __future__ import annotations
+
 import json
 import random
 import re
@@ -180,6 +182,12 @@ def run_range_b(seed: int):
     results = []
     for cls, (path, base_q, marker) in rb.FLAWS.items():
         port = _free_port(rng)
+        # isolated state per class, exactly like the self-bench: leftover
+        # campaign context/ledger from an earlier run must never leak into
+        # this class's crawl or strike (it made Range B non-reproducible)
+        import shutil as _sh
+        _sh.rmtree(sm._camp(campaign), ignore_errors=True)
+        _sh.rmtree(sm._camp(campaign + "-surface"), ignore_errors=True)
         srv = rb.serve_range(port)
         time.sleep(0.3)
         base = f"http://127.0.0.1:{port}"

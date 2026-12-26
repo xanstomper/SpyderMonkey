@@ -23,7 +23,9 @@ import json
 import math
 import os
 import re
+import sqlite3
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -59,7 +61,15 @@ def tokenize(text: str) -> set[str]:
     return out
 
 
-def _stamp() -> str:
+LANE_ARTIFACTS = ("apb-family-result.json", "synthesize-result.json",
+                  "remediate-result.json", "masslane-result.json",
+                  "fuzzfleet-result.json", "chainbench-result.json")
+
+
+def _stamp_parts() -> tuple[str, str]:
+    """Return (corpus_stamp, lane_stamp). The split lets the FTS lane refresh
+    only its six measured-capability docs when a lane artifact changes, instead
+    of invalidating the whole 630k-doc index."""
     latest = 0.0
     for p in REFERENCES.glob("*.md"):
         latest = max(latest, p.stat().st_mtime)
@@ -72,20 +82,61 @@ def _stamp() -> str:
     sigma_idx = REFERENCES / "sigma-index.json"
     if sigma_idx.exists():
         latest = max(latest, sigma_idx.stat().st_mtime)
-    # v7.9.5 — the LANE artifacts: their re-runs must invalidate the cache
-    # (the lanes' measured numbers change; the inject packets must carry the
-    # fresh numbers, not a stale index)
-    for lane_art in ("apb-family-result.json", "synthesize-result.json",
-                     "remediate-result.json", "masslane-result.json",
-                     "fuzzfleet-result.json", "chainbench-result.json"):
-        p = REFERENCES / lane_art
-        if p.exists():
-            latest = max(latest, p.stat().st_mtime)
     for extra in ("cve-index.json", "capec-index.json", "gtfobin-index.json"):
         p = REFERENCES / extra
         if p.exists():
             latest = max(latest, p.stat().st_mtime)
-    return f"{latest:.0f}"
+    lane = 0.0
+    # v7.9.5 — the LANE artifacts: their re-runs must invalidate the cache
+    # (the lanes' measured numbers change; the inject packets must carry the
+    # fresh numbers, not a stale index)
+    for lane_art in LANE_ARTIFACTS:
+        p = REFERENCES / lane_art
+        if p.exists():
+            lane = max(lane, p.stat().st_mtime)
+    return f"{latest:.0f}", f"{lane:.0f}"
+
+
+def _stamp() -> str:
+    base, lane = _stamp_parts()
+    return f"{max(float(base), float(lane)):.0f}"
+
+
+def _lane_docs() -> list[dict]:
+    """Build the six 'lane' docs from the family's measured-capability lane
+    artifacts (tiny JSON files — cheap enough to rebuild in place)."""
+    docs: list[dict] = []
+    for fname, lane in (("apb-family-result.json", "no-model-bench"),
+                        ("synthesize-result.json", "synthesis"),
+                        ("remediate-result.json", "remediation"),
+                        ("masslane-result.json", "mass"),
+                        ("fuzzfleet-result.json", "fuzz-ab"),
+                        ("chainbench-result.json", "chain-depth")):
+        lf = REFERENCES / fname
+        if not lf.exists():
+            continue
+        try:
+            d = json.loads(lf.read_text())
+            bits = []
+            for k in ("sr_this_run", "flags_captured", "fixes_verified",
+                      "fixes_total", "hops_closed", "hops_total",
+                      "throughput_ips", "findings_ratio", "paper_baseline_autonomous_sr"):
+                if k in d:
+                    bits.append(f"{k}={d[k]}")
+            lane_txt = (d.get("lane", "") + " · " + d.get("protocol", "")
+                        + " · " + " ".join(bits)
+                        + " · " + str(d.get("caveats", ""))[:200])
+            toks = tokenize(lane_txt + " " + lane)
+            if toks:
+                docs.append({"k": "lane", "id": "lane/" + lane,
+                             "t": f"{lane} — measured capability",
+                             "tags": "lane bench capability",
+                             "snip": lane_txt[:220],
+                             "toks": sorted(toks),
+                             "ttoks": sorted(tokenize(lane))})
+        except Exception:
+            pass
+    return docs
 
 
 def _index_path(kinds: tuple[str, ...] | None = None) -> Path:
@@ -207,35 +258,8 @@ def build_index(kinds: tuple[str, ...] | None = None) -> dict:
     # agent's inject packet CARRIES the family's proven capability floor
     # (the numbers are the knowledge: the floor is 0.8 SR no-model, 3/3
     # synthesis, 4/5 remediation, ~1000 ips classified, 3/3 chains)
-    for fname, lane in (("apb-family-result.json", "no-model-bench"),
-                        ("synthesize-result.json", "synthesis"),
-                        ("remediate-result.json", "remediation"),
-                        ("masslane-result.json", "mass"),
-                        ("fuzzfleet-result.json", "fuzz-ab"),
-                        ("chainbench-result.json", "chain-depth")):
-        lf = REFERENCES / fname
-        if _w("lane") and lf.exists():
-            try:
-                d = json.loads(lf.read_text())
-                bits = []
-                for k in ("sr_this_run", "flags_captured", "fixes_verified",
-                          "fixes_total", "hops_closed", "hops_total",
-                          "throughput_ips", "findings_ratio", "paper_baseline_autonomous_sr"):
-                    if k in d:
-                        bits.append(f"{k}={d[k]}")
-                lane_txt = (d.get("lane", "") + " · " + d.get("protocol", "")
-                            + " · " + " ".join(bits)
-                            + " · " + str(d.get("caveats", ""))[:200])
-                toks = tokenize(lane_txt + " " + lane)
-                if toks:
-                    docs.append({"k": "lane", "id": "lane/" + lane,
-                                 "t": f"{lane} — measured capability",
-                                 "tags": "lane bench capability",
-                                 "snip": lane_txt[:220],
-                                 "toks": sorted(toks),
-                                 "ttoks": sorted(tokenize(lane))})
-            except Exception:
-                pass
+    if _w("lane"):
+        docs.extend(_lane_docs())
 
     # 5) THE CORPUS SURGE LANE (v7.6.6): official corpora fetched by
     #    corpus_surge.py — cve (NVD) · capec (MITRE) · gtfobin (privesc).
@@ -296,15 +320,9 @@ def build_index(kinds: tuple[str, ...] | None = None) -> dict:
     return idx
 
 
-def query(terms: str, top: int = 8, budget: int | None = None,
-          kinds: tuple[str, ...] | None = None, mix: bool = True) -> list[dict]:
-    """Ranked retrieval. Deterministic: score = rarity-weighted term overlap
-    with a 2× title boost, kind weight, then (score desc, id).
-
-    mix=True (default): KIND-BALANCED — each kind gets ~top/K seats in
-    round-robin by kind weight, so the 138k expanded variants can't shout
-    over the 30 canon volumes or the sigma/tool lanes (v7.6.3). mix=False:
-    pure global ranking."""
+def _legacy_query(terms: str, top: int = 8, budget: int | None = None,
+                  kinds: tuple[str, ...] | None = None, mix: bool = True) -> list[dict]:
+    """Ranked retrieval over the legacy JSON token index (fallback path)."""
     idx = build_index(kinds)
     qtoks = tokenize(terms)
     if not qtoks:
@@ -363,13 +381,291 @@ def query(terms: str, top: int = 8, budget: int | None = None,
     return hits
 
 
+# ── SQLite FTS5 lane (the fast path) ─────────────────────────────────────────
+# The legacy token index is a ~300 MB JSON blob that must be json.loads()'d on
+# every query. The FTS index mirrors the same doc set (id · kind · title · tags
+# · snippet · body tokens) into an FTS5 table once, and queries hit the
+# inverted index in milliseconds. The legacy index stays the fallback: if the
+# DB is missing, stale (references/_stamp changed), or unreadable, query()
+# transparently uses _legacy_query(). Build it with:
+#   context_router.py build [--force]   (or `skilltree.py --expand`)
+
+def _fts_db_path() -> Path:
+    home = Path(os.environ.get("SPYDERMONKEY_HOME",
+                               str(Path.home() / ".redteam")))
+    cache = home / "cache"
+    cache.mkdir(parents=True, exist_ok=True)
+    return cache / "corpus_fts.db"
+
+
+def _fts_meta(conn) -> dict:
+    return dict(conn.execute("SELECT key, val FROM fts_meta").fetchall())
+
+
+def _fts_insert_rows(conn, docs: list[dict]) -> None:
+    batch = []
+    for d in docs:
+        batch.append((d.get("id", ""), d.get("k", ""), d.get("t", ""),
+                      d.get("tags", ""), d.get("snip", ""),
+                      " ".join(d.get("toks", ()))))
+        if len(batch) >= 2000:
+            conn.executemany(
+                "INSERT INTO corpus_fts(id, kind, title, tags, snip, body) "
+                "VALUES(?,?,?,?,?,?)", batch)
+            batch.clear()
+    if batch:
+        conn.executemany(
+            "INSERT INTO corpus_fts(id, kind, title, tags, snip, body) "
+            "VALUES(?,?,?,?,?,?)", batch)
+
+
+def _fts_refresh_lanes(conn, lane_stamp: str) -> bool:
+    """Refresh only the six kind='lane' docs in place. A lane result artifact
+    changing (measured numbers update) does not invalidate the 630k-doc corpus
+    index — this is a millisecond-scale delete+insert under a write lock."""
+    docs = _lane_docs()
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        meta = _fts_meta(conn)
+        if meta.get("lane_stamp") == lane_stamp:
+            conn.rollback()
+            return True
+        conn.execute("DELETE FROM corpus_fts WHERE kind='lane'")
+        _fts_insert_rows(conn, docs)
+        old_lane = int(meta.get("lane_docs", 0) or 0)
+        total = int(meta.get("docs", 0) or 0) - old_lane + len(docs)
+        try:
+            counts = json.loads(meta.get("kinds", "{}") or "{}")
+        except ValueError:
+            counts = {}
+        counts["lane"] = len(docs)
+        for k, v in (("stamp", _stamp()), ("lane_stamp", lane_stamp),
+                     ("docs", str(total)), ("lane_docs", str(len(docs))),
+                     ("kinds", json.dumps(counts, sort_keys=True))):
+            conn.execute("INSERT OR REPLACE INTO fts_meta(key, val) VALUES(?,?)",
+                         (k, v))
+        conn.commit()
+        return True
+    except sqlite3.Error:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        return False
+
+
+def _fts_connect():
+    """Return an open connection if the FTS DB exists and is fresh; else None.
+    A stale lane stamp is refreshed in place; a stale corpus stamp means the
+    caller falls back to the legacy index (rebuild with `context_router.py build`)."""
+    dbp = _fts_db_path()
+    if not dbp.exists():
+        return None
+    base_stamp, lane_stamp = _stamp_parts()
+    conn = None
+    try:
+        conn = sqlite3.connect(str(dbp))
+        meta = _fts_meta(conn)
+        if not meta or meta.get("base_stamp") != base_stamp:
+            conn.close()
+            return None
+        if meta.get("lane_stamp") != lane_stamp:
+            if not _fts_refresh_lanes(conn, lane_stamp):
+                conn.close()
+                return None
+        return conn
+    except sqlite3.Error:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+        return None
+
+
+def _fts_build(force: bool = False) -> dict:
+    """Build (or rebuild) the FTS index from the corpus docs. Writes to a temp
+    DB and atomically replaces the live one; returns a summary dict."""
+    dbp = _fts_db_path()
+    base_stamp, lane_stamp = _stamp_parts()
+    if not force and dbp.exists():
+        try:
+            conn = sqlite3.connect(str(dbp))
+            meta = _fts_meta(conn)
+            if meta.get("base_stamp") == base_stamp:
+                refreshed = False
+                if meta.get("lane_stamp") != lane_stamp:
+                    refreshed = _fts_refresh_lanes(conn, lane_stamp)
+                cnt = meta.get("docs", "0")
+                if refreshed:
+                    try:
+                        cnt = _fts_meta(conn).get("docs", cnt)
+                    except sqlite3.Error:
+                        pass
+                conn.close()
+                if meta.get("lane_stamp") == lane_stamp or refreshed:
+                    return {"built": False, "docs": int(cnt or 0),
+                            "refreshed_lanes": refreshed,
+                            "db": str(dbp), "bytes": dbp.stat().st_size}
+            else:
+                conn.close()
+        except (sqlite3.Error, ValueError):
+            pass
+    t0 = time.time()
+    idx = build_index()
+    docs = idx.get("docs", [])
+    tmp = dbp.with_name(dbp.name + f".tmp.{os.getpid()}")
+    try:
+        if tmp.exists():
+            tmp.unlink()
+    except OSError:
+        pass
+    conn = sqlite3.connect(str(tmp))
+    try:
+        conn.execute(
+            "CREATE VIRTUAL TABLE corpus_fts USING fts5("
+            "id UNINDEXED, kind, title, tags, snip UNINDEXED, body, "
+            "tokenize=\"unicode61 tokenchars '-_+.'\")")
+        conn.execute("CREATE TABLE fts_meta(key TEXT PRIMARY KEY, val TEXT)")
+        counts: dict[str, int] = {}
+        for d in docs:
+            counts[d["k"]] = counts.get(d["k"], 0) + 1
+        _fts_insert_rows(conn, docs)
+        for k, v in (("stamp", _stamp()), ("base_stamp", base_stamp),
+                     ("lane_stamp", lane_stamp), ("docs", str(len(docs))),
+                     ("lane_docs", str(counts.get("lane", 0))),
+                     ("built", time.strftime("%Y-%m-%dT%H:%M:%S")),
+                     ("kinds", json.dumps(counts, sort_keys=True))):
+            conn.execute("INSERT INTO fts_meta(key, val) VALUES(?,?)", (k, v))
+        conn.commit()
+    finally:
+        conn.close()
+    os.replace(tmp, dbp)
+    return {"built": True, "docs": len(docs), "db": str(dbp),
+            "bytes": dbp.stat().st_size, "seconds": round(time.time() - t0, 1)}
+
+
+def _fts_query(terms: str, top: int = 8, budget: int | None = None,
+               kinds: tuple[str, ...] | None = None,
+               mix: bool = True) -> list[dict] | None:
+    """FTS5 ranked retrieval. Returns None when the FTS lane is unavailable
+    (caller falls back to the legacy index); [] means a real empty result."""
+    conn = _fts_connect()
+    if conn is None:
+        return None
+    qtoks = tokenize(terms)
+    if not qtoks:
+        conn.close()
+        return []
+    allow = set(kinds) if kinds else set(KINDS)
+    klist = sorted(allow)
+    match = " OR ".join('"' + t.replace('"', '""') + '"' for t in sorted(qtoks))
+    weight = "bm25(corpus_fts, 0.0, 0.0, 2.0, 1.0, 0.0, 1.0)"
+    rows: list = []
+    try:
+        if mix and len(allow) > 1:
+            # One scoped query per kind so a kind's best candidates cannot be
+            # drowned by the 138k expanded / 421k cve floods; the round-robin
+            # mixing below then draws ~equal seats per kind (legacy parity).
+            lim = max(top * 4, 40)
+            for k in klist:
+                expr = (f'kind : "{k}" AND '
+                        f'{{title tags body}} : ({match})')
+                rows.extend(conn.execute(
+                    f"SELECT id, kind, title, tags, snip, {weight} AS rank "
+                    "FROM corpus_fts WHERE corpus_fts MATCH ? "
+                    "ORDER BY rank LIMIT ?", (expr, lim)).fetchall())
+        else:
+            qmarks = ",".join("?" for _ in klist)
+            expr = f'{{title tags body}} : ({match})'
+            rows = conn.execute(
+                f"SELECT id, kind, title, tags, snip, {weight} AS rank "
+                f"FROM corpus_fts WHERE corpus_fts MATCH ? "
+                f"AND kind IN ({qmarks}) ORDER BY rank LIMIT ?",
+                [expr, *klist, max(top * 20, 200)]).fetchall()
+    except sqlite3.Error:
+        return None
+    finally:
+        conn.close()
+    if not rows:
+        return []
+    scored = []
+    for fid, kind, title, tags, snip, rank in rows:
+        if kind not in allow:
+            continue
+        # bm25 is more negative for better matches → positive score
+        s = KIND_WEIGHT.get(kind, 1.0) / (1.0 + abs(rank or 0.0))
+        if tokenize(title or "") & qtoks:
+            s *= 2.0  # the legacy 2× title boost
+        scored.append((s, {"k": kind, "id": fid, "t": title or "",
+                           "tags": tags or "", "snip": snip or ""}))
+    scored.sort(key=lambda x: (-x[0], x[1]["id"]))
+    if mix and len(allow) > 1:
+        buckets: dict[str, list] = {}
+        for sd in scored:
+            buckets.setdefault(sd[1]["k"], []).append(sd)
+        order = sorted(buckets, key=lambda k: -KIND_WEIGHT[k])
+        picked = []
+        added = 0
+        while added < top:
+            progressed = False
+            for k in order:
+                if buckets[k]:
+                    picked.append(buckets[k].pop(0))
+                    added += 1
+                    progressed = True
+                    if added >= top:
+                        break
+            if not progressed:
+                break
+        scored = picked
+    hits = []
+    used = 0
+    for s, d in scored:
+        entry = {"kind": d["k"], "id": d["id"], "title": d["t"],
+                 "tags": d.get("tags", ""), "score": round(s, 4),
+                 "snippet": d.get("snip", "")}
+        hits.append(entry)
+        if budget is not None and len(entry["snippet"]) > 0:
+            used += len(entry["snippet"])
+            if used >= budget and len(hits) >= 1:
+                break
+        if len(hits) >= top:
+            break
+    return hits
+
+
+def query(terms: str, top: int = 8, budget: int | None = None,
+          kinds: tuple[str, ...] | None = None, mix: bool = True) -> list[dict]:
+    """Ranked retrieval. Deterministic. FTS5 is the primary lane when the
+    index is built and fresh; the legacy tokenized JSON index is the fallback.
+    Same ranking contract in both: kind weight + title boost + round-robin
+    kind balance when mix=True."""
+    hits = _fts_query(terms, top=top, budget=budget, kinds=kinds, mix=mix)
+    if hits is not None:
+        return hits
+    return _legacy_query(terms, top=top, budget=budget, kinds=kinds, mix=mix)
+
+
 def stats() -> dict:
     idx = build_index()
     counts: dict[str, int] = {}
     for d in idx["docs"]:
         counts[d["k"]] = counts.get(d["k"], 0) + 1
+    conn = _fts_connect()
+    fts: dict = {"db": str(_fts_db_path()), "present": _fts_db_path().exists(),
+                 "fresh": conn is not None}
+    if conn is not None:
+        try:
+            rows = dict(conn.execute("SELECT key, val FROM fts_meta").fetchall())
+            fts["docs"] = int(rows.get("docs", 0))
+            fts["built"] = rows.get("built", "")
+        except sqlite3.Error:
+            pass
+        finally:
+            conn.close()
     return {"stamp": idx["stamp"], "docs": len(idx["docs"]), "terms": len(idx["df"]),
-            "kinds": counts, "cache": str(_index_path())}
+            "kinds": counts, "cache": str(_index_path()), "fts": fts}
 
 
 def main() -> int:
@@ -382,9 +678,30 @@ def main() -> int:
     q.add_argument("--kinds", default=",".join(KINDS),
                    help="comma list of canon,skill,expanded,tool")
     q.add_argument("--json", action="store_true")
+    se = sub.add_parser("search", help="FTS-backed search (same output as query)")
+    se.add_argument("--terms", required=True, help="space/comma separated terms")
+    se.add_argument("--top", type=int, default=8)
+    se.add_argument("--budget", type=int, default=None, help="max snippet chars")
+    se.add_argument("--kinds", default=",".join(KINDS),
+                    help="comma list of canon,skill,expanded,tool")
+    se.add_argument("--json", action="store_true")
+    b = sub.add_parser("build", help="build/rebuild the SQLite FTS index")
+    b.add_argument("--force", action="store_true", help="rebuild even if fresh")
+    b.add_argument("--json", action="store_true")
     s = sub.add_parser("stats", help="index stats")
     s.add_argument("--json", action="store_true")
     args = ap.parse_args()
+
+    if args.cmd == "build":
+        r = _fts_build(force=getattr(args, "force", False))
+        if args.json:
+            print(json.dumps(r, indent=2))
+        else:
+            verb = "built" if r.get("built") else "fresh"
+            print(f"▸ FTS index {verb}: {r.get('docs', 0)} docs · "
+                  f"{r.get('bytes', 0)} bytes · {r.get('db')}"
+                  + (f" · {r['seconds']}s" if r.get("seconds") else ""))
+        return 0
 
     if args.cmd == "stats":
         st = stats()
@@ -396,6 +713,9 @@ def main() -> int:
             for k, v in sorted(st["kinds"].items()):
                 print(f"  {k:9s} {v}")
             print(f"  cache at {st['cache']}")
+            f = st.get("fts", {})
+            print(f"  fts: {'fresh' if f.get('fresh') else ('stale' if f.get('present') else 'not built')}"
+                  f" ({f.get('db')})")
         return 0
 
     kinds = tuple(k.strip() for k in args.kinds.split(",") if k.strip())

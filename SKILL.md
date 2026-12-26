@@ -1,7 +1,7 @@
 ---
 name: spydermonkey
 description: "Trigger `spydermonkey`. SPYDERMONKEY — master dispatcher of the HolyShit family: the tree, the router, the full pipeline. Any agent, one skill, the whole war."
-version: 8.2.0
+version: 8.6.0
 author: Hermes Agent
 license: MIT
 platforms: [linux]
@@ -32,6 +32,7 @@ sends you.
 | 7 | **SHIKI** | The Command | `assault` = the whole family in sequence: gate → find ∥ descend (parallel) → forge → chain → war board + joint verdict; **adaptive re-tasking** (lanes update from live results); `--resume` idempotent; `--close` records the closeout | Owns TOGETHER: drives the family's REAL engines in order, under the shield |
 | 8 | **KAGE** | The Mirror — the purple layer | `mirror --target C` — every CONFIRMED attack becomes a REAL Sigma rule (15 patterns · stable ids · falsepositives) · `export` writes .yml files · `validate` (rc=1 while any rule lacks live telemetry) · `refire` RE-FIRES the attack and requires the rule to fire (FIRED = purple loop closed) · `report` (the defense deliverable) | Owns DETECTABLE: the offense, proven visible — the family hands the defender the eyes |
 | 9 | **DOJO** | The Range | `catalog`/`build --class C`/`bench --class C`/`teach --class C` — 15 buildable vulnerable replicas (BOUNDARY/REPLAY/HARVEST/TRAVERSAL/DIRECTORY/XSS/REDIRECT/CRYPTO/NETWORK/MASSASSIGN/INJECTION/SSRF/JWT/AUTHN/SESSION), lab-bound 127.0.0.1, every replica SELF-VERIFIES (bench strikes it and requires the flaw to confirm), each lesson ends in a kage rule | Owns TRAINING: the bench ground — where the family drills before it hunts |
+| 10 | **MNEMOSYNE** | The Archive — cross-campaign memory | `build` indexes all campaigns into SQLite · `query --archetypes` returns memory boost (untested high-hit classes) · `report --target T` generates per-engagement boost · `decay` tracks technique decay rates | Owns ACROSS: what the family knows about target archetypes from 100+ campaigns; turns each campaign's findings into the family's permanent intelligence; preserves negative results so you never repeat failed probes |
 
 ## The Chain (how one engagement flows)
 
@@ -131,14 +132,14 @@ search/show JSON carries `how` on every surge entry) ·
 scan of the target's own code, sink grammars across 8 language families →
 ranked, gate-ready candidate cards in the HYP schema; the lane the
 Big-Sleep/XBOW-class systems own, now native) · **`attack`** (v7.0 THE ATT&CK
-MAP — 94,872 corpus files mapped to 32 MITRE ATT&CK techniques via the
-skilltree bindings; 269× Atomic Red Team's 353-test library, ART count
+MAP — 80,517 corpus files mapped to 32 MITRE ATT&CK techniques via the
+skilltree bindings; 228× Atomic Red Team's 353-test library, ART count
 fetched live) · **`bench_public.py suite`** (v7.0 — milestone-scored suite
 harness, AutoPenBench-shape recon/initial_access/objective, accepts external
 public-suite files) · `fleet`
 (parallel multi-agent dispatch, one agent per mandate) · `bench_live.py`
 (exploitation-level bench, throwaway HOME, localhost lab) · `mcp_server.py`
-(the family as 430 MCP tools) · `skilltree.py` (the technique library: 1,410 base
+(the family as 446 MCP tools) · `skilltree.py` (the technique library: 1,150 base
 files + the CONTEXT CORPUS — `--expand` generates 138k+ technique × platform ×
 auth × federated × machine files (sanitized — engagement data never enters) with chain-role tags + **Route tables** (class → exact arsenal probes/chains) — deterministic, `--verify` checks both indexes). The **multi-step gate** (v5.13): flow cards carry a `__PAYLOAD__` marker through a request SEQUENCE with cookie + token carryover — logic chains (login → action → result) prove or disprove through the same 3-gate discipline.
 
@@ -251,9 +252,10 @@ selftest that exercises each engine for real.
   walls preserved in the plans (arithmetic markers only, one reversible test).
 - **`context set|show`** — the session context: endpoints · roles · credentials
   · functions. The shared map the testers strike from.
-- **`testers --url U… | --demo`** — the 18 PARALLEL SUB-TESTERS (IDOR · AUTHZ
-  · MASSASSIGN · INJECTION · AUTHN · BIZLOGIC · SSRF · FILEATTACK · JWT · XSS
-  · SESSION · REDIRECT · CORS · NOSQL · CRLF · HARVEST · DIRECTORY · REPLAY),
+- **`testers --url U… | --demo`** — the 20 PARALLEL SUB-TESTERS (IDOR · AUTHZ
+  · MASSASSIGN · INJECTION · AUTHN · BIZLOGIC · SSRF · TRAVERSAL · EVALBREAK
+  · FILEUPLOAD · JWT · XSS · SESSION · REDIRECT · CORS · NOSQL · CRLF ·
+  HARVEST · DIRECTORY · REPLAY),
   each a differential probe with gate semantics, deduped into the ledger.
   `--demo` spins the built-in lab replica (127.0.0.1, self-terminating) so the
   layer proves itself with zero setup — confirmed testers register, the rest
@@ -314,12 +316,13 @@ exercised, not asserted.
 - `phases --target T [--set-phase P --phase-status S]` — the 13-phase methodology board (computed from real deliverables)
 - `ledger add|list|show|triage|verify|stats|export|update|sync --target T` — the hash-chained finding ledger (scope-blocked · deduped · evidence-gated)
 - `gate --target T --url U --attack-query Q [--confirm TOK] [--prove SPY-NNN]` — the 3-gate confirmation engine
-- `chain detect|plan --target T [--id CH-NNN]` — the 8-pattern chain detection engine
+- `chain detect|plan --target T [--id CH-NNN]` — the 10-pattern chain detection engine
 - `context set|show --target T [--kind K --value V]` — session context (endpoints · roles · credentials · functions · **source** — a source root hands the kernel the v7.0 discovery lane)
-- `testers --target T --url U [--url U2 …] | --demo` — the 18 parallel sub-testers over the session context — **two-role AUTHZ differential**: the context's first credential is the privileged baseline, the second is the low-priv attack; a different 200 on the low role IS the bypass proof
-- `crawl --target T --url U [--depth N]` — **THE SURFACE ENGINE** (HackBrowser-equivalent, stdlib): same-origin BFS crawl mining links · forms · query params · JS `fetch/axios` API paths → the session context AUTO-FILLS — the testers strike what it finds, no hand-fed urls
+- `testers --target T --url U [--url U2 …] | --demo` — the 20 parallel sub-testers over the session context — **two-role AUTHZ differential**: the context's first credential is the privileged baseline, the second is the low-priv attack; a different 200 on the low role IS the bypass proof
+- `crawl --target T --url U [--depth N]` — **THE SURFACE ENGINE** (HackBrowser-equivalent, stdlib): same-origin BFS crawl mining links · forms · query params · JS `fetch/axios` API paths → the session context AUTO-FILLS — the testers strike what it finds, no hand-fed urls; every crawl diffs against the last snapshot (surface drift) and appends `crawl-history.jsonl`
+- `drift --target T [--limit N]` — **SURFACE DRIFT**: read the crawl snapshot history back and report the newest endpoint/param/post-form diff (what appeared or vanished on the estate since the previous crawl)
 - `discover --target T --source PATH [--lang L] [--semgrep]` — **THE SOURCE LANE** (v7.1): read-only scan of the target's own source tree → ranked, gate-ready candidate cards (documented classes only, HYP schema, discovery-state.json) — the kernel plans it the moment a source root enters the context. **v7.1: REAL DATAFLOW** — stdlib-ast intra-procedural taint analysis for python (source → propagation → sink with the flow chain as evidence); verified on indirect multi-line flows the ±1-line regex window structurally cannot see, 0 false positives on sanitized/parameterized files
-- `inject --target T --goal G [--top N] [--budget CHARS] [--kinds K]` — **THE CONTEXT PACKET (v7.4 — the retrieval layer)**: route verdict + kernel directive + session state + the top canon/skill/tool knowledge for the goal — one block any model consumes as-is; deterministic read-only retrieval over 205k indexed docs (30+ canons · skilltree · expanded corpus · the 66,569-tool surge), no model needed to compose it
+- `inject --target T --goal G [--top N] [--budget CHARS] [--kinds K]` — **THE CONTEXT PACKET (v7.4 — the retrieval layer)**: route verdict + kernel directive + session state + the top canon/skill/tool knowledge for the goal — one block any model consumes as-is; deterministic read-only retrieval over 630k indexed docs (30+ canons · skilltree · expanded corpus · the 66,569-tool surge), no model needed to compose it
 - `attack [--json]` — **THE ATT&CK MAP** (v7.2, post-leak-purge): the corpus indexed against MITRE ATT&CK (80,517 files · 32 techniques · 57.8%) with the live Atomic Red Team comparison
 - `leakscan [--history]` / `scripts/leakscan.py` — **THE NO-LEAKS GATE** (v7.2): engagement markers × every tracked file (+ every historical blob with --history); rc=1 on any hit — wired into selftest
 - `fleet_provision.py --detect|--emit` — **REAL FLEET ACTIVATION** (v7.2): read-only census here; emits `fleet-provision.sh` for fleet VMs (934/1,605 wrappers activate: 4 host packages + 71 direct + 853 riding with nmap/msf/nuclei/impacket)
@@ -354,11 +357,11 @@ exercised, not asserted.
 Companion scripts (stdlib too):
 - `scripts/scope_authority.py` — the one estate gate (exact/subdomain/wildcard/CIDR/URL/port · deny · expiry · rate · audit · atomic writes)
 - `scripts/bench_live.py` — exploitation-level bench: throwaway HOME, dynamic port, localhost mini-targets
-- `scripts/mcp_server.py` — the family as 430 MCP tools (stdio JSON-RPC; batch + notifications; `--test`/`--list`)
+- `scripts/mcp_server.py` — the family as 446 MCP tools (compact 64-tool default; `toolset: full` exposes all; stdio JSON-RPC; batch + notifications; `--test`/`--list`)
 - `scripts/catalog_materialize.py` — THE MATERIALIZATION LANE (v7.3): runbook/materialize for the 66,569-entry surge (exploit-db source · nuclei YAML · msf module; stdlib, mirrors on first use)
-- `scripts/skilltree.py` — regenerate + `--verify` `references/skills/` + `references/skilltree-index.md` (1,410 technique files)
+- `scripts/skilltree.py` — regenerate + `--verify` `references/skills/` + `references/skilltree-index.md` (1,150 technique files)
 - `scripts/discover.py` — the v7.0 source-discovery engine (sink grammars · taint scoring · HYP-schema cards · optional semgrep lane on fleet)
-- `scripts/context_router.py` — **THE RETRIEVAL LAYER (v7.4)**: deterministic 205k-doc index (canon · skilltree · expanded corpus · catalog surge) with rarity-weighted ranking; read-only, cached under `$SPYDERMONKEY_HOME/cache/`
+- `scripts/context_router.py` — **THE RETRIEVAL LAYER (v7.4)**: deterministic 630k-doc index (canon · skilltree · expanded corpus · catalog surge) with rarity-weighted ranking; read-only, cached under `$SPYDERMONKEY_HOME/cache/`
 - `scripts/fleet_agent.py` — **THE FLEET LANE (v7.5)**: controller ↔ beacon agents over HTTP; nodes execute tasks in their own gated homes, results are kernel-schema; listener mode = standalone node; node without scope.json refuses to run
 - `scripts/sigma_index.py` — **THE SIGMA KNOWLEDGE LANE (v7.6)**: stdlib parser builds `references/sigma-index.json` (3,164 SigmaHQ rules) → the context router retrieves detection rules alongside canon/techniques/tools (`kind: sigma`)
 - `scripts/corpus_surge.py` — **THE OFFICIAL CORPUS LANE (v7.6.4)**: NVD API 2.0 (resumable, incremental) · CAPEC · GTFOBins → compact index artifacts the router retrieves (`kind: cve/capec/gtfobin`); blocked sources reported, never faked
@@ -395,10 +398,10 @@ Companion scripts (stdlib too):
 - `references/mandate.md` — the injectable persona contract
 - `references/mandates/` — 00-barbican.md … 09-dojo.md (machine-checked)
 - `references/technique-canon.md` … `-7.md` — the seven dense canon volumes feeding the tree
-- `references/skilltree-index.md` + `references/skills/` — the 1,410-file technique library
+- `references/skilltree-index.md` + `references/skills/` — the 1,150-file technique library
 - `references/tool-catalog-surge.json` — the v7.0 surge index (66,569 public-corpus entries)
 - `references/arsenal-install-map.json` — the v7.2 acquisition recipes (463 tools · manager × package)
-- `references/attack-coverage.json` — the v7.0 ATT&CK map (94,872 files · 32 techniques · live ART comparison)
+- `references/attack-coverage.json` — the v7.0 ATT&CK map (80,517 files · 32 techniques · live ART comparison)
 - `tests/test_spydermonkey.py` — stdlib test suite
 - `README.md` — the public front page (badges, family buttons, how-it-works)
 

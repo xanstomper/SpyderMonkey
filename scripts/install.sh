@@ -24,7 +24,8 @@ echo "  prefix:  $PREFIX"
 mkdir -p "$BINDIR"
 cat > "$BINDIR/spydermonkey" <<EOF
 #!/bin/bash
-exec "${PYTHON:-python3}" "$REPO/scripts/spydermonkey.py" "\$@"
+# stdlib-only dispatcher: -S skips site.py/editable-install import hooks
+exec "${PYTHON:-python3}" -S "$REPO/scripts/spydermonkey.py" "\$@"
 EOF
 chmod +x "$BINDIR/spydermonkey"
 echo "✓ wrapper   $BINDIR/spydermonkey"

@@ -13,6 +13,8 @@ inventory, tech fingerprinting) lives in the recon lanes and stays
 scope-gated. This lane finds the addresses; the family tests the estate.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os

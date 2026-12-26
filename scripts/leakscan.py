@@ -44,23 +44,38 @@ def _tracked_files() -> list[str]:
 
 def scan_worktree() -> dict:
     markers = _markers()
-    rx = re.compile("|".join(re.escape(m) for m in markers), re.I)
-    hits = {}
     # the gate + generator carry the marker LIST as code/config — that is a
     # reference to the markers, not engagement data; scanning them would
     # always self-flag
     GATE_FILES = {"scripts/leakscan.py", "scripts/skilltree.py",
                   "references/leak-markers.json"}
-    for f in _tracked_files():
-        if f in GATE_FILES:
-            continue
-        try:
-            data = open(ROOT / f, encoding="utf-8", errors="replace").read()
-        except Exception:
-            continue
-        found = sorted({m.group(0).lower() for m in rx.finditer(data)})
-        if found:
-            hits[f] = found
+    # git grep is the fast path: C-speed over tracked files, `-I` skips
+    # binaries (the 99 MB dist tarballs and image assets were being read as
+    # UTF-8 before — minutes of pure waste), `-F` keeps markers literal.
+    argv = ["git", "-C", str(ROOT), "grep", "-I", "-i", "-l", "-F"]
+    for m in markers:
+        argv += ["-e", m]
+    argv += ["--", "."]
+    r = subprocess.run(argv, capture_output=True, text=True)
+    hits = {}
+    if r.returncode not in (0, 1):
+        # fail CLOSED: a broken scan must never read as "clean"
+        return {"markers": len(markers), "files": len(_tracked_files()),
+                "leaks": {"<leakscan>": [f"git grep rc={r.returncode}: "
+                                         f"{(r.stderr or '').strip()[:120]}"]}}
+    if r.returncode == 0:
+        rx = re.compile("|".join(re.escape(m) for m in markers), re.I)
+        for f in r.stdout.splitlines():
+            f = f.strip()
+            if not f or f in GATE_FILES:
+                continue
+            try:
+                data = open(ROOT / f, encoding="utf-8", errors="replace").read()
+            except Exception:
+                hits[f] = ["match"]
+                continue
+            found = sorted({m.group(0).lower() for m in rx.finditer(data)})
+            hits[f] = found or ["match"]
     return {"markers": len(markers), "files": len(_tracked_files()),
             "leaks": hits}
 

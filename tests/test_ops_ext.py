@@ -50,6 +50,8 @@ class GatewayTests(unittest.TestCase):
         home = tempfile.mkdtemp(prefix="sm-gw-")
         env = dict(os.environ)
         env["SPYDERMONKEY_HOME"] = home
+        # hermeticity: never inherit ci_smoke's ambient scope authority.
+        env["SPYDERMONKEY_SCOPE"] = os.path.join(home, "scope.json")
         r = _run(["scope", "init", "--engagement", "gw",
                   "--in-scope", "example.com"], env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -197,6 +199,9 @@ class FleetScaleTests(unittest.TestCase):
         home = tempfile.mkdtemp(prefix="sm-asm-")
         env = dict(os.environ)
         env["SPYDERMONKEY_HOME"] = home
+        # hermeticity: an ambient scope (ci_smoke exports one) would defeat
+        # the whole point of this test.
+        env.pop("SPYDERMONKEY_SCOPE", None)
         r = _run(["asm", "--domain", "example.test", "--target", "t",
                   "--limit", "1"], env=env)
         self.assertEqual(r.returncode, 1, "asm catalog without scope must refuse")

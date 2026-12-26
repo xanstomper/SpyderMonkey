@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPYDERMONKEY CLI entrypoint — the dispatcher and its local modules are
+# stdlib-only, so run them with -S to skip site.py / .pth / editable-install
+# import hooks (~50-70 ms per CLI process). Engines spawned by the dispatcher
+# still use the normal interpreter.
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+exec "${PYTHON:-python3}" -S "$ROOT/scripts/spydermonkey.py" "$@"

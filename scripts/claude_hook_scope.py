@@ -15,6 +15,8 @@ Claude Code hook contract: JSON payload on stdin; exit 0 = allow, 2 = block
 every family engine uses — one estate verdict, no engine-specific bypass.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re

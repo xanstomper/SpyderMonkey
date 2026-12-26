@@ -18,6 +18,8 @@ respect the estate; the hook gate catches direct-connect attempts. Defense
 in depth: contract → hook → proxy → kernel rules.
 """
 
+from __future__ import annotations
+
 import argparse
 import http.client
 import json

@@ -376,6 +376,7 @@ class FlowTokenCarryoverTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.srv.shutdown()
+        cls.srv.server_close()
 
     FLOW = [
         {"method": "GET", "url": "http://127.0.0.1:8893/login",
@@ -400,3 +401,336 @@ class FlowTokenCarryoverTests(unittest.TestCase):
         ]
         out = self.sm._flow_http(flow, timeout=5)
         self.assertIn("x=tkn_deadbeef", out["url"])
+
+
+class MemoryBoostTests(unittest.TestCase):
+    """v8.3 Phase 2 — MNEMOSYNE auto-boost + negative-result priors."""
+
+    def test_memory_boost_raises_rank_and_negative_demotes(self):
+        cards = [
+            {"id": "C1", "kind": "surface", "cls": "XSS",
+             "asset": "http://l/search?q=x", "probe": {}, "why": []},
+            {"id": "C2", "kind": "surface", "cls": "AUTHZ",
+             "asset": "http://l/admin?role=u", "probe": {}, "why": []},
+        ]
+        mem = {"memory_boost": [{"class": "XSS", "score": 50}],
+               "negative_results": [{"cls": "AUTHZ",
+                                     "asset": "http://l/admin",
+                                     "reason": "cleared on this asset"}]}
+        ranked = hy.rank(cards, {"ledger": [], "priors": {}, "memory": mem})
+        self.assertEqual(ranked[0]["cls"], "XSS")
+        self.assertIn("memory_boost", ranked[0])
+        self.assertTrue(any("MNEMOSYNE boost" in w for w in ranked[0]["why"]))
+        authz = next(c for c in ranked if c["cls"] == "AUTHZ")
+        self.assertEqual(authz["negative_prior"]["scope"], "asset")
+        self.assertGreater(authz["score"], 0.0)
+        self.assertLess(authz["score"], 0.2)
+        self.assertTrue(any("MNEMOSYNE negative prior" in w for w in authz["why"]))
+
+    def test_class_level_negative_demotes_unconfirmed_class_only(self):
+        cards = [
+            {"id": "A", "kind": "surface", "cls": "IDOR",
+             "asset": "http://l/other?id=1", "probe": {}, "why": []},
+            {"id": "B", "kind": "surface", "cls": "IDOR",
+             "asset": "http://l/admin?id=1", "probe": {}, "why": []},
+        ]
+        mem = {"memory_boost": [],
+               "negative_results": [{"cls": "IDOR",
+                                     "asset": "http://l/o?id=9",
+                                     "reason": "no diff"}]}
+        ranked = hy.rank(cards, {"ledger": [], "priors": {}, "memory": mem})
+        self.assertTrue(all(c.get("negative_prior", {}).get("scope") == "class"
+                            for c in ranked))
+        # a class already CONFIRMED in this campaign resists the class-wide demotion
+        ledger = [{"cls": "IDOR", "status": "CONFIRMED",
+                   "asset": "http://l/other?id=1"}]
+        ranked2 = hy.rank([
+            {"id": "A", "kind": "surface", "cls": "IDOR",
+             "asset": "http://l/other?id=1", "probe": {}, "why": []},
+            {"id": "B", "kind": "surface", "cls": "IDOR",
+             "asset": "http://l/admin?id=1", "probe": {}, "why": []},
+        ], {"ledger": ledger, "priors": {}, "memory": mem})
+        b = next(c for c in ranked2 if c["id"] == "B")
+        self.assertNotIn("negative_prior", b)
+
+    def test_apply_memory_is_fail_open(self):
+        cards = [{"id": "C", "kind": "surface", "cls": "XSS",
+                  "asset": "http://l/?q=x", "score": 0.4, "why": []}]
+        self.assertIs(hy.apply_memory(cards, None), cards)
+        self.assertEqual(cards[0]["score"], 0.4)
+
+    def test_cooccurrence_boost_raises_rank_with_why(self):
+        cards = [
+            {"id": "C1", "kind": "surface", "cls": "AUTHZ",
+             "asset": "http://l/admin?role=u", "probe": {}, "why": []},
+            {"id": "C2", "kind": "surface", "cls": "SSRF",
+             "asset": "http://l/fetch?url=x", "probe": {}, "why": []},
+        ]
+        mem = {"cooccurrence_boost": [
+            {"class": "SSRF", "count": 4, "via": ["XSS", "IDOR"]}]}
+        ranked = hy.rank(cards, {"ledger": [], "priors": {}, "memory": mem})
+        self.assertEqual(ranked[0]["cls"], "SSRF")
+        self.assertIn("cooccurrence_boost", ranked[0])
+        self.assertTrue(any("MNEMOSYNE co-occurrence" in w and "XSS" in w
+                            for w in ranked[0]["why"]))
+
+
+class MemoryEngineIndexTests(unittest.TestCase):
+    """Indexing a campaign -> target_memory auto boost + negative priors."""
+
+    def test_index_auto_boost_and_negative_results(self):
+        import memory_engine as me
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            camp = home / "campaigns" / "alpha"
+            camp.mkdir(parents=True)
+            now = me._now()
+            (camp / "manifest.json").write_text(json.dumps(
+                {"target": "alpha", "created": now, "updated": now}))
+            (camp / "context.json").write_text(json.dumps(
+                {"endpoints": ["http://a.test/graphql"], "roles": [],
+                 "credentials": [], "functions": []}))
+            confirmed = _row("SPY-1", "XSS", "http://a.test/graphql?q=x")
+            confirmed["created"] = now
+            fp = _row("SPY-2", "SSRF", "http://a.test/fetch?url=x")
+            fp["status"] = "FALSE_POSITIVE"
+            fp["created"] = now
+            (camp / "ledger.jsonl").write_text(
+                json.dumps(confirmed) + "\n" + json.dumps(fp) + "\n")
+            (camp / "events.jsonl").write_text(json.dumps({
+                "at": now, "kind": "hypothesis.negative", "cls": "IDOR",
+                "method": "surface:id", "asset": "http://a.test/o?id=1",
+                "detail": "disproved responses identical"}) + "\n")
+            res = me.index_campaigns(home)
+            self.assertEqual(res["indexed"], 1)
+            self.assertEqual(res["findings_inserted"], 1)
+            self.assertGreaterEqual(res["negatives_inserted"], 2)
+
+            prof = me.target_memory(home, {"endpoints": ["http://b.test/graphql"]})
+            self.assertIn("graphql", prof["archetypes"])
+            xss = next(b for b in prof["memory_boost"] if b["class"] == "XSS")
+            self.assertGreater(xss["archetype_rate"], 0.0)
+            self.assertGreater(xss["score"], 1.0)
+            neg_cls = {n["cls"] for n in prof["negative_results"]}
+            self.assertIn("SSRF", neg_cls)
+            self.assertIn("IDOR", neg_cls)
+            q = me.query_memory(home, ["graphql"])
+            self.assertTrue(q["negative_results"])
+            self.assertTrue(q["negative_results"][0]["archetype_match"])
+
+    def test_cooccurrence_hints_follow_confirmed_classes(self):
+        import memory_engine as me
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            camp = home / "campaigns" / "beta"
+            camp.mkdir(parents=True)
+            now = me._now()
+            (camp / "manifest.json").write_text(json.dumps(
+                {"target": "beta", "created": now, "updated": now}))
+            (camp / "context.json").write_text(json.dumps(
+                {"endpoints": ["http://b.test/api"], "roles": [],
+                 "credentials": [], "functions": []}))
+            rows = []
+            n = 0
+            for i in range(2):
+                for cls in ("XSS", "SSRF"):
+                    n += 1
+                    r = _row(f"SPY-{n}", cls, f"http://b.test/{cls.lower()}?id={i}")
+                    r["created"] = now
+                    rows.append(r)
+            (camp / "ledger.jsonl").write_text(
+                "\n".join(json.dumps(r) for r in rows) + "\n")
+            me.index_campaigns(home)
+            prof = me.target_memory(home, {"endpoints": ["http://b.test/api"]},
+                                    tested_classes=["XSS"],
+                                    confirmed_classes=["XSS"])
+            hints = {b["class"]: b for b in prof["cooccurrence_boost"]}
+            self.assertIn("SSRF", hints)
+            self.assertIn("XSS", hints["SSRF"]["via"])
+            self.assertGreaterEqual(hints["SSRF"]["count"], 2)
+            # tested classes are never hinted again
+            prof2 = me.target_memory(home, {},
+                                     tested_classes=["XSS", "SSRF"],
+                                     confirmed_classes=["XSS"])
+            self.assertNotIn("SSRF", {b["class"] for b in
+                                      prof2["cooccurrence_boost"]})
+            # no confirmed class -> no co-occurrence hint
+            prof3 = me.target_memory(home, {})
+            self.assertEqual(prof3["cooccurrence_boost"], [])
+
+
+class AutoRoutingTests(unittest.TestCase):
+    """v8.3 Phase 2 — hypothesis cards auto-route to probes/execution."""
+
+    @classmethod
+    def setUpClass(cls):
+        import spydermonkey as sm
+        cls.sm = sm
+
+    def _state(self, td):
+        cards = [
+            {"id": "H1", "kind": "chain", "cls": "AUTHN", "asset": "t",
+             "probe": {"note": "plan only"}, "why": [], "score": 0.9,
+             "scope": "ok"},
+            {"id": "H2", "kind": "surface", "cls": "SSRF",
+             "asset": "http://l/fetch?url=x", "score": 0.8, "scope": "ok",
+             "why": [],
+             "probe": {"method": "GET", "url": "http://l/fetch", "param": "url",
+                       "baseline": "url=x", "attacks": ["http://127.0.0.1:9/"]}},
+            {"id": "H3", "kind": "surface", "cls": "IDOR",
+             "asset": "http://l/o?id=1", "score": 0.7, "scope": "ok",
+             "why": [],
+             "probe": {"method": "GET", "url": "http://l/o", "param": "id",
+                       "baseline": "id=1", "attacks": ["2"]}},
+            {"id": "H4", "kind": "surface", "cls": "AUTHZ",
+             "asset": "http://l/admin?role=u", "score": 0.6,
+             "scope": "blocked", "why": [],
+             "probe": {"method": "GET", "url": "http://l/admin", "param": "role",
+                       "baseline": "role=u", "attacks": ["admin"]}},
+        ]
+        camp = Path(td)
+        (camp / "hypothesis-state.json").write_text(json.dumps({"cards": cards}))
+        return camp, cards
+
+    def test_next_hypothesis_run_skips_inert_and_fired(self):
+        with tempfile.TemporaryDirectory() as td:
+            camp, cards = self._state(td)
+            card, did = self.sm._next_hypothesis_run(camp, [], {"steps": []}, set())
+            self.assertEqual((card["id"], did), ("H2", "hypothesis-run"))
+            # the executor persists the verdict; the next step routes card 2
+            cards[1]["status"] = "disproven"
+            (camp / "hypothesis-state.json").write_text(
+                json.dumps({"cards": cards}))
+            card, did = self.sm._next_hypothesis_run(
+                camp, [], {"steps": []}, {"hypothesis-run"})
+            self.assertEqual((card["id"], did), ("H3", "hypothesis-run-2"))
+            # plan-only planning reserves the card it would fire
+            cards[1]["status"] = None
+            (camp / "hypothesis-state.json").write_text(
+                json.dumps({"cards": cards}))
+            card, did = self.sm._next_hypothesis_run(
+                camp, [], {"steps": [{"directive_id": "hypothesis-run",
+                                      "planned": True, "absorbed": False}]},
+                set())
+            self.assertEqual((card["id"], did), ("H3", "hypothesis-run"))
+            # a disproven card is skipped
+            cards[1]["status"] = "disproven"
+            (camp / "hypothesis-state.json").write_text(
+                json.dumps({"cards": cards}))
+            card, _ = self.sm._next_hypothesis_run(camp, [], {"steps": []}, set())
+            self.assertEqual(card["id"], "H3")
+
+    def test_autopilot_hypothesis_run_preserves_card_id(self):
+        dv = {"directive_id": "hypothesis-run-2", "target": "t",
+              "argv": ["hypothesis", "run", "--target", "t",
+                       "--id", "HYP-S002"]}
+        argv = self.sm._autopilot_argv(dv)
+        self.assertIsNotNone(argv)
+        self.assertIn("--id", argv)
+        self.assertIn("HYP-S002", argv)
+
+    def test_cve_map_param_card_builds_request_pair(self):
+        ledger = [_row("SPY-1", "IDOR", "http://l/api/orders?id=7")]
+        card = {"kind": "cve-map", "cls": "INJECTION", "asset": "t",
+                "probe": {"params": ("q", "id"),
+                          "payloads": ["' OR 1=1"]}}
+        base, attacks = self.sm._hypothesis_request_pair(card, ledger)
+        self.assertEqual(base["url"], "http://l/api/orders?id=7")
+        self.assertEqual(len(attacks), 1)
+        self.assertIn("id=", attacks[0][1]["url"])
+
+    def test_prior_order_folds_memory_boost_and_negatives(self):
+        from unittest import mock
+        with mock.patch.object(self.sm, "_priors", return_value={}):
+            boosted = self.sm._prior_order(
+                ["AUTHN", "SSRF"],
+                memory={"memory_boost": [{"class": "SSRF", "score": 10}],
+                        "negative_results": []})
+            self.assertEqual(boosted[0], "SSRF")
+            demoted = self.sm._prior_order(
+                ["AUTHN", "SSRF"],
+                memory={"memory_boost": [],
+                        "negative_results": [{"cls": "AUTHN"}]})
+            self.assertEqual(demoted[0], "SSRF")
+            co = self.sm._prior_order(
+                ["AUTHN", "SSRF"],
+                memory={"cooccurrence_boost": [
+                    {"class": "SSRF", "count": 3, "via": ["XSS"]}]})
+            self.assertEqual(co[0], "SSRF")
+
+
+class Phase3EvidenceTests(unittest.TestCase):
+    """v8.3 Phase 3 — generic evidence branches grounded on class shape."""
+
+    @classmethod
+    def setUpClass(cls):
+        import spydermonkey as sm
+        cls.sm = sm
+
+    def _res(self, status, body):
+        import hashlib
+        return {"status": status, "body": body, "headers": {},
+                "sha256": hashlib.sha256(body.encode()).hexdigest()}
+
+    def test_idor_sensitive_object_branch(self):
+        t = {"name": "IDOR"}
+        b = self._res(200, '{"type":"master_controller","master_key":"MASTERKEY-7f3a"}')
+        a = self._res(200, '{"type":"led_strip","device":"0001","state":"on"}')
+        diff, decisive, reason = self.sm._tester_verdict(t, "0001", b, a)
+        self.assertTrue(diff)
+        self.assertTrue(decisive)
+        self.assertIn("sensitive object", reason)
+
+    def test_idor_non_sensitive_differential_stays_hypothesis(self):
+        t = {"name": "IDOR"}
+        b = self._res(200, '{"type":"led_strip","device":"0000"}')
+        a = self._res(200, '{"type":"led_strip","device":"0001"}')
+        diff, decisive, _ = self.sm._tester_verdict(t, "0001", b, a)
+        self.assertTrue(diff)
+        self.assertFalse(decisive)
+
+    def test_jwt_and_session_privilege_branches(self):
+        jwt = {"name": "JWT"}
+        b = self._res(200, '{"admin": false}')
+        a = self._res(200, '{"admin": true}')
+        self.assertTrue(self.sm._tester_verdict(jwt, "x", b, a)[1])
+        plain = self._res(200, '{"admin": false, "n": 2}')
+        self.assertFalse(self.sm._tester_verdict(jwt, "x", b, plain)[1])
+        sess = {"name": "SESSION"}
+        sb = self._res(200, '{"role": "user"}')
+        sa_ = self._res(200, '{"role": "admin"}')
+        self.assertTrue(self.sm._tester_verdict(sess, "100", sb, sa_)[1])
+        self.assertFalse(self.sm._tester_verdict(sess, "101", sb,
+                                                 self._res(200, '{"role": "user", "x": 1}'))[1])
+
+    def test_authn_verified_marker(self):
+        t = {"name": "AUTHN"}
+        b = self._res(200, '{"verified": false, "otp_seen": ""}')
+        a = self._res(200, '{"verified": true, "otp_seen": "null"}')
+        self.assertTrue(self.sm._tester_verdict(t, "null", b, a)[1])
+
+    def test_idor_covers_standard_object_id_params(self):
+        idor = next(t for t in self.sm.TESTERS if t["name"] == "IDOR")
+        for p in ("id", "uid", "uuid", "tenant_id", "device_id", "record_id"):
+            self.assertIn(p, idor["params"])
+
+    def test_surface_diff_baseline_and_changes(self):
+        s1 = {"endpoints": [{"path": "/api/a", "params": ["x"]}],
+              "post_forms": ["/api/login"]}
+        base = self.sm._surface_diff(None, s1)
+        self.assertTrue(base["baseline"])
+        self.assertFalse(base["changed"])
+        s2 = {"endpoints": [
+            {"path": "/api/a", "params": ["x", "y"]},
+            {"path": "/api/b", "params": []}],
+            "post_forms": ["/api/login", "/api/upload"]}
+        diff = self.sm._surface_diff(s1, s2)
+        self.assertFalse(diff["baseline"])
+        self.assertTrue(diff["changed"])
+        self.assertEqual(diff["added_endpoints"], ["/api/b"])
+        self.assertEqual(diff["removed_endpoints"], [])
+        self.assertIn({"path": "/api/a", "param": "y"}, diff["added_params"])
+        self.assertEqual(diff["added_post_forms"], ["/api/upload"])
+        # identical states -> no drift
+        same = self.sm._surface_diff(s2, s2)
+        self.assertFalse(same["changed"])

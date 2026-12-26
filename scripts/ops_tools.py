@@ -12,6 +12,8 @@ trackers (GitHub via gh CLI today; Jira via API when creds are configured).
 `--dry-run` previews; nothing is created without the operator's hand on it.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os

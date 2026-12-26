@@ -122,8 +122,12 @@ def _engine_root() -> Path:
     candidates += [Path(p) / ".hermes/skills/security"
                    for p in (os.path.expanduser("~"), "/home/runner", "/root")]
     for c in candidates:
-        if (c / "shukaku").exists():
-            return c
+        try:
+            if (c / "shukaku").exists():
+                return c
+        except OSError:
+            # an unreadable candidate is not a candidate (non-root probing /root)
+            continue
     return candidates[0]
 
 

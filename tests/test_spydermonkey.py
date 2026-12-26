@@ -18,6 +18,7 @@ import time
 import unittest
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
@@ -332,7 +333,8 @@ class CliTests(unittest.TestCase):
         node_home = Path(self.tmp) / "node-home"
         ctrl_dir = Path(self.tmp) / "ctrl"
         node_home.mkdir(); ctrl_dir.mkdir()
-        env = {**os.environ, "SPYDERMONKEY_HOME": str(node_home)}
+        env = {**os.environ, "SPYDERMONKEY_HOME": str(node_home),
+               "SPYDERMONKEY_SCOPE": str(node_home / "scope.json")}
         r = run([str(DISPATCHER), "scope", "init", "--engagement", "fleet-test",
                  "--in-scope", "node.example.test"], env, timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -479,6 +481,38 @@ class CliTests(unittest.TestCase):
         self.assertTrue(d["next"]["walls"])
         self.assertIn("command", d["next"])
 
+    def test_mnemosyne_auto_boost_and_hypothesis_auto_routing(self):
+        proof = ("baseline: GET /api/orders?org_id=acme -> 200 acme; "
+                 "attack: GET /api/orders?org_id=foreign -> 200 foreign; "
+                 "diff: body echoes swapped org id")
+        self.j(["ledger", "add", "--target", "auto1", "--title",
+                "cross-tenant order read", "--cls", "IDOR", "--asset",
+                "https://example.test/api/orders?org_id=acme", "--proof", proof,
+                "--json"])
+        self.j(["context", "set", "--target", "auto1", "--kind", "endpoints",
+                "--value", "https://example.test/api/orders?org_id=acme",
+                "--value", "https://example.test/search?q=x", "--json"])
+        b = self.j(["mnemosyne", "build", "--json"])
+        self.assertGreaterEqual(b["indexed"], 1)
+        r = self.j(["mnemosyne", "report", "--target", "auto1", "--json"])
+        self.assertIn("memory_boost", r)
+        self.assertIn("negative_results", r)
+        h = self.j(["hypothesis", "gen", "--target", "auto1", "--json"])
+        self.assertGreaterEqual(h["total"], 1)
+        self.assertTrue(any(c.get("auto_executable") for c in h["cards"]))
+        self.assertTrue(all("route" in c for c in h["cards"]))
+        self.assertTrue(h.get("next_route"))
+        self.assertEqual(h["next_route"][:2], ["hypothesis", "run"])
+        # a disproven card is a negative prior on the very next generation
+        camp = self.tmp / ".redteam" / "campaigns" / "auto1"
+        st = json.loads((camp / "hypothesis-state.json").read_text())
+        first = next(c for c in st["cards"] if c.get("auto_executable"))
+        first["status"] = "disproven"
+        first["at"] = "2026-12-22T00:00:00+00:00"
+        (camp / "hypothesis-state.json").write_text(json.dumps(st))
+        h2 = self.j(["hypothesis", "gen", "--target", "auto1", "--json"])
+        self.assertGreaterEqual(h2["negative_deprioritized"], 1)
+
     def test_report_defaults_to_campaign_dir(self):
         self.j(["ledger", "add", "--target", "camp1", "--title", "probe",
                 "--cls", "IDOR", "--asset", "https://example.test/x",
@@ -618,6 +652,184 @@ class CliTests(unittest.TestCase):
         d = self.j(["catalog", "show", "edb-16929", "--json"])
         self.assertEqual(d["tool"]["src"], "exploit-db")
         self.assertIn("materialize", d["tool"]["how"])
+
+    def test_testers_reverse_pair_on_symmetric_evidence(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from urllib.parse import parse_qs, urlparse
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                u = (parse_qs(urlparse(self.path).query).get("url") or [""])[0]
+                body = ('{"fetched": "INTERNAL-BANNER-7f3a"}'
+                        if u == "http://127.0.0.1" else '{"fetched": "denied"}')
+                raw = body.encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            url = (f"http://127.0.0.1:{srv.server_port}"
+                   "/fetch?url=http://127.0.0.1")
+            d = self.j(["testers", "--target", "rev", "--url", url, "--json"])
+            ssrf = next(r for r in d["testers"] if r["name"] == "SSRF")
+            self.assertTrue(ssrf["decisive"], ssrf)
+            hit = ssrf["hits"][0]
+            # the evidence pair is recorded in the direction that proved it:
+            # the seeded value is the ATTACK, the denial is the baseline
+            self.assertEqual(hit["original"], "http://127.0.0.1:9/")
+            self.assertEqual(hit["payload"], "http://127.0.0.1")
+            self.assertIn("internal", hit["reason"].lower())
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_testers_raw_marker_probe(self):
+        import re as _re
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                m = _re.search(r"q=(\{\{[\d\s()*+\-/]+\}\})", self.path)
+                if m:
+                    body = "results for " + str(eval(m.group(1)[2:-2]))
+                else:
+                    body = "results for " + self.path.split("q=")[-1]
+                raw = body.encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            url = f"http://127.0.0.1:{srv.server_port}/search?q={{{{7*7}}}}"
+            d = self.j(["testers", "--target", "rawm", "--url", url, "--json"])
+            inj = next(r for r in d["testers"] if r["name"] == "INJECTION")
+            self.assertTrue(inj["decisive"], inj)
+            self.assertTrue(any("raw marker" in (h["reason"] or "")
+                                for h in inj["hits"]))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    # ── v8.3 Phase 3: doctor cache/compile + surface drift ───────────────────
+
+    def test_doctor_campaigns_cache_and_refresh(self):
+        import tempfile as _tf
+        with _tf.TemporaryDirectory() as td:
+            home = Path(td)
+            root = home / "campaigns"
+            for name in ("doc1", "doc2"):
+                c = root / name
+                c.mkdir(parents=True)
+                (c / "manifest.json").write_text(json.dumps(
+                    {"target": name, "created": "2026-01-01"}))
+                (c / "ledger.jsonl").write_text("")
+            with mock.patch.dict(os.environ, {"SPYDERMONKEY_HOME": str(home)}):
+                a = sm._doctor_campaigns()
+                self.assertEqual(a["cache"]["enabled"], True)
+                self.assertEqual(a["cache"]["misses"], 2)
+                self.assertEqual(a["cache"]["hits"], 0)
+                b = sm._doctor_campaigns()
+                self.assertEqual(b["cache"]["hits"], 2)
+                self.assertEqual(b["cache"]["misses"], 0)
+                self.assertEqual(b["errors"], a["errors"])
+                self.assertEqual(b["warnings"], a["warnings"])
+                # corrupt one JSON: only that campaign re-checks (cache miss),
+                # the untouched one replays from cache
+                (root / "doc1" / "broken.json").write_text("{bad")
+                c = sm._doctor_campaigns()
+                self.assertEqual(c["cache"]["hits"], 1)
+                self.assertEqual(c["cache"]["misses"], 1)
+                self.assertTrue(any("broken.json" in e for e in c["errors"]))
+                self.assertTrue(any(x["target"] == "doc2" and x.get("cached")
+                                    for x in c["campaigns"]))
+                # repair the cache file then --refresh bypasses it entirely
+                (root / "doc1" / "broken.json").unlink()
+                d = sm._doctor_campaigns(refresh=True)
+                self.assertFalse(d["cache"]["enabled"])
+                self.assertEqual(d["cache"]["hits"], 0)
+                self.assertEqual(d["cache"]["misses"], 2)
+                # --fix also bypasses the cache and re-checks everything
+                (root / "doc2" / "tmp.json.tmp.1").write_text("{}")
+                e = sm._doctor_campaigns(fix=True)
+                self.assertFalse(e["cache"]["enabled"])
+                self.assertTrue(any("stale temp" in w for w in e["warnings"]))
+                # cache file was written with the private mode
+                cache = home / "cache" / "doctor-campaigns.json"
+                self.assertTrue(cache.exists())
+                self.assertEqual(oct(cache.stat().st_mode & 0o777), "0o600")
+
+    def test_doctor_compile_in_process(self):
+        r = sm._doctor_compile()
+        self.assertTrue(r["ok"], r.get("errors"))
+        self.assertEqual(r["mode"], "in-process")
+        self.assertGreaterEqual(r["scripts"], 6)
+
+    def test_crawl_drift_detects_surface_changes(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        pages = {"/": '<a href="/api/one?x=1">one</a>'}
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                body = pages.get(self.path.split("?")[0], "")
+                if not body:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                raw = body.encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+        srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            base = f"http://127.0.0.1:{srv.server_port}"
+            d1 = self.j(["crawl", "--target", "drift-t", "--url", base + "/",
+                         "--json"])
+            self.assertTrue(d1["diff"]["baseline"])
+            self.assertFalse(d1["drifted"])
+            d2 = self.j(["crawl", "--target", "drift-t", "--url", base + "/",
+                         "--json"])
+            self.assertFalse(d2["diff"]["baseline"])
+            self.assertFalse(d2["drifted"])
+            pages["/"] = ('<a href="/api/one?x=1&y=2">one</a>'
+                          '<form action="/api/login" method="post">'
+                          '<input name="user"></form>')
+            d3 = self.j(["crawl", "--target", "drift-t", "--url", base + "/",
+                         "--json"])
+            self.assertTrue(d3["drifted"])
+            self.assertIn("/api/login", d3["diff"]["added_endpoints"])
+            self.assertTrue(any(x["param"] == "y"
+                                for x in d3["diff"]["added_params"]))
+            self.assertTrue(any(p.endswith("/api/login")
+                                for p in d3["diff"]["added_post_forms"]))
+            dr = self.j(["drift", "--target", "drift-t", "--json"])
+            self.assertEqual(dr["snapshots"], 3)
+            self.assertGreaterEqual(dr["drift_events"], 1)
+            self.assertTrue(dr["recent_changes"])
+            r = self.cli(["drift", "--target", "missing-drift", "--json"])
+            self.assertEqual(r.returncode, 2)
+        finally:
+            srv.shutdown()
 
 
 if __name__ == "__main__":

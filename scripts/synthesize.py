@@ -220,8 +220,16 @@ def main() -> int:
                 break
             ns = dict(sm.__dict__)
             if guard:
+                # product-audit: reviewed 2026-11-10 — `guard` is a static,
+                # family-authored class guard from the in-repo PATCHES table
+                # (never target, ledger, or model text); the namespace is the
+                # demo replica's own module dict. 127.0.0.1 lab only.
                 exec(guard, ns)   # _esc / _safe_next / _crlf_safe
             try:
+                # product-audit: reviewed 2026-11-10 — `patched` is the
+                # in-repo demo replica source after the static sink
+                # substitutions declared in PATCHES; no external text is
+                # compiled. 127.0.0.1 lab only.
                 exec(compile(patched, "<synthesized>", "exec"), ns)
             except Exception as e:
                 results.append({"class": cls, "synthesized": False,

@@ -19,6 +19,8 @@ Honest scope: automated + self-review. A third-party human audit remains on
 the residual-risk list — this file is the machine half of that review.
 """
 
+from __future__ import annotations
+
 import ast
 import re
 import subprocess
@@ -67,7 +69,8 @@ def audit_astsec() -> None:
             if isinstance(node, ast.Call):
                 fn = node.func
                 name = getattr(fn, "id", None) or getattr(fn, "attr", None)
-                if name == "system" and _reviewed_ok(py, node):
+                if name in ("system", "popen", "eval", "exec") \
+                        and _reviewed_ok(py, node):
                     continue
                 if name in ("system", "popen", "eval", "exec"):
                     _f("HIGH", "ASTSEC", f"{py}:{node.lineno}",

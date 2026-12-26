@@ -8,6 +8,11 @@ The server is a thin, safe adapter over the dispatcher: every tool invokes a
 real CLI path, and every live path keeps the shared scope authority. `--test`
 validates the whole tool surface without touching an estate.
 
+Surface (v8.3): tools/list defaults to the compact 'core' surface (core tools
+plus grouped arsenal_chain / arsenal_class / arsenal_tool dispatchers). Every
+legacy per-chain/class/tool name remains callable; a client can request
+tools/list with params {"toolset":"full"} (or "arsenal") for the full surface.
+
 Run:   python3 mcp_server.py            (stdio loop)
        python3 mcp_server.py --test     (machine-readable self-check)
        python3 mcp_server.py --list     (tool names)
@@ -24,7 +29,7 @@ from pathlib import Path
 import arsenal  # noqa: E402  (single source of truth for tools + chains)
 import arsenal_domain as ad  # noqa: E402  (class vocabulary / priority order)
 
-VERSION = "8.2.0"
+VERSION = "8.6.0"
 PROTOCOL = "2024-11-05"
 SM = str(Path(__file__).resolve().parent / "spydermonkey.py")
 NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,62}[a-z0-9]$|[a-z]")  # MCP spec: ^[a-zA-Z0-9_-]{1,64}$ — hyphens legal (class keys like cls-fuzz-java)
@@ -37,8 +42,13 @@ def _engine_root() -> Path:
     candidates = [Path.home() / ".hermes/skills/security",
                   Path("/root/.hermes/skills/security")]
     for c in candidates:
-        if c.exists():
-            return c
+        try:
+            if c.exists():
+                return c
+        except OSError:
+            # an unreadable candidate is simply not a candidate — a
+            # non-root user must not crash the server probing /root
+            continue
     return candidates[0]
 
 
@@ -756,13 +766,16 @@ _RUN_INPUT["properties"]["only"] = {"type": "string",
     "description": "Comma-separated arsenal tool ids (e.g. sslscan,nuclei)."}
 _RUN_INPUT["required"] = ["target"]
 
+_DYNAMIC_TOOL_NAMES: set[str] = set()
 for _c in _CHAINS:
-    TOOLS.append({"name": f"arsenal_chain_{_c.replace('-', '_')}",
+    _tname = f"arsenal_chain_{_c.replace('-', '_')}"
+    _DYNAMIC_TOOL_NAMES.add(_tname)
+    TOOLS.append({"name": _tname,
                   "description": f"Scope-gated execution of the '{_c}' feeding chain "
                                  f"(stages feed each other; every stage passes the shared "
                                  f"scope authority; dry_run=true plans without executing).",
                   "inputSchema": dict(_CHAIN_INPUT)})
-    HANDLERS[f"arsenal_chain_{_c.replace('-', '_')}"] = h_arsenal_chain
+    HANDLERS[_tname] = (lambda a, _ch=_c: h_arsenal_chain({**a, "chain": _ch}))
 
 # v6.0 — class-sweep tier: one MCP tool per technique class (fires every
 # registered tool of that class through the shared scope gate).
@@ -778,13 +791,15 @@ for _c in _CLASS_ORDER:
     if _c in _MEMBERS and len(_CLASS_SEL) < 60:
         _CLASS_SEL.append(_c)
 for _c in _CLASS_SEL:
-    TOOLS.append({"name": f"arsenal_class_{_c}",
+    _tname = f"arsenal_class_{_c}"
+    _DYNAMIC_TOOL_NAMES.add(_tname)
+    TOOLS.append({"name": _tname,
                   "description": f"Scope-gated sweep of every registered tool in the "
                                  f"'{_c}' class ({len(_MEMBERS[_c])} tools; only "
                                  f"installed ones fire; dry_run=true plans only).",
                   "inputSchema": dict(_CHAIN_INPUT)})
     _ONLY = ",".join(sorted(_MEMBERS[_c])[:24])
-    HANDLERS[f"arsenal_class_{_c}"] = (
+    HANDLERS[_tname] = (
         lambda a, _o=_ONLY: _run_arsenal_only(a, _o))
 
 # v6.0 — tool-level tier: one MCP tool per named binary (web/dns/osint/hw
@@ -796,11 +811,13 @@ for _c in _CLASS_ORDER:
             _TOOL_LEVEL.append(_tn)
 _TOOL_LEVEL = _TOOL_LEVEL[:165]
 for _tn in _TOOL_LEVEL:
-    TOOLS.append({"name": f"arsenal_tool_{_tn.replace('-', '_').replace('.', '_')}",
+    _tname = f"arsenal_tool_{_tn.replace('-', '_').replace('.', '_')}"
+    _DYNAMIC_TOOL_NAMES.add(_tname)
+    TOOLS.append({"name": _tname,
                   "description": f"Scope-gated execution of ONE tool: {_tn} "
                                  f"({arsenal.ARSENAL[_tn][0]}).",
                   "inputSchema": dict(_CHAIN_INPUT)})
-    HANDLERS[f"arsenal_tool_{_tn.replace('-', '_').replace('.', '_')}"] = (
+    HANDLERS[_tname] = (
         lambda a, _t=_tn: _run_arsenal_only(a, _t))
 
 
@@ -866,6 +883,112 @@ TOOLS.append({"name": "arsenal_run",
 HANDLERS["arsenal_run"] = h_arsenal_run
 
 
+# ── v8.3 namespaced surface (context efficiency) ─────────────────────────────
+# The per-chain / per-class / per-tool generated entries (380+ at v8.3) stay
+# callable by their legacy names (HANDLERS preserved for back-compat), but the
+# default tools/list is compact: the core tools + three grouped arsenal
+# dispatchers. A client that wants the full legacy list can call tools/list
+# with params {"toolset": "full"} (or "arsenal"); counts are small enough that
+# a model no longer pays ~440 tool schemas of context on every turn.
+
+def _norm_key(s) -> str:
+    return str(s or "").strip().lower().replace(".", "_").replace("-", "_")
+
+
+_CHAIN_LOOKUP = {}
+for _c in _CHAINS:
+    _CHAIN_LOOKUP[_c] = _c
+    _CHAIN_LOOKUP[_norm_key(_c)] = _c
+
+_CLASS_LOOKUP = {}
+for _c in _MEMBERS:
+    _CLASS_LOOKUP[_c] = _c
+    _CLASS_LOOKUP[_norm_key(_c)] = _c
+
+_TOOL_LOOKUP = {}
+for _tn in arsenal.ARSENAL:
+    _TOOL_LOOKUP[_tn] = _tn
+    _TOOL_LOOKUP[_norm_key(_tn)] = _tn
+
+
+def h_arsenal_chain_group(a):
+    chain = a.get("chain")
+    if not chain:
+        raise ToolError("missing required argument(s): chain")
+    canon = _CHAIN_LOOKUP.get(chain) or _CHAIN_LOOKUP.get(_norm_key(chain))
+    if not canon:
+        raise ToolError(f"unknown chain: {chain}")
+    return h_arsenal_chain({**a, "chain": canon})
+
+
+def h_arsenal_class_group(a):
+    cls = a.get("class") or a.get("class_")
+    if not cls:
+        raise ToolError("missing required argument(s): class")
+    canon = _CLASS_LOOKUP.get(cls) or _CLASS_LOOKUP.get(_norm_key(cls))
+    if not canon or not _MEMBERS.get(canon):
+        raise ToolError(f"unknown class: {cls}")
+    only = ",".join(sorted(_MEMBERS[canon])[:24])
+    return _run_arsenal_only(a, only)
+
+
+def h_arsenal_tool_group(a):
+    tool = a.get("tool")
+    if not tool:
+        raise ToolError("missing required argument(s): tool")
+    canon = (_TOOL_LOOKUP.get(tool) or _TOOL_LOOKUP.get(_norm_key(tool))
+             or _TOOL_LOOKUP.get(str(tool).replace("-", "_").replace(".", "_")))
+    if not canon:
+        raise ToolError(f"unknown arsenal tool: {tool}")
+    return _run_arsenal_only(a, canon)
+
+
+_GROUP_CHAIN_INPUT = {
+    "type": "object",
+    "properties": dict(_CHAIN_INPUT["properties"], chain=_s(
+        "feeding chain id (e.g. net, web, api; see chain_list / chain_show)")),
+    "required": ["target", "chain"],
+}
+_GROUP_CLASS_INPUT = {
+    "type": "object",
+    "properties": {**_CHAIN_INPUT["properties"],
+                   "class": _s("technique class key (see class_members / arsenal_search)")},
+    "required": ["target", "class"],
+}
+_GROUP_TOOL_INPUT = {
+    "type": "object",
+    "properties": dict(_CHAIN_INPUT["properties"], tool=_s(
+        "arsenal tool id (e.g. sslscan, nuclei; see arsenal_search)")),
+    "required": ["target", "tool"],
+}
+TOOLS.append({"name": "arsenal_chain",
+              "description": "Scope-gated execution of a named feeding chain "
+                             "(150 chains). dry_run=true plans without executing.",
+              "inputSchema": _GROUP_CHAIN_INPUT})
+HANDLERS["arsenal_chain"] = h_arsenal_chain_group
+TOOLS.append({"name": "arsenal_class",
+              "description": "Scope-gated sweep of every registered tool in a "
+                             "technique class (dry_run=true plans only).",
+              "inputSchema": _GROUP_CLASS_INPUT})
+HANDLERS["arsenal_class"] = h_arsenal_class_group
+TOOLS.append({"name": "arsenal_tool",
+              "description": "Scope-gated execution of ONE named arsenal tool "
+                             "(dry_run=true plans only).",
+              "inputSchema": _GROUP_TOOL_INPUT})
+HANDLERS["arsenal_tool"] = h_arsenal_tool_group
+
+_COMPACT_TOOLS = [t for t in TOOLS if t["name"] not in _DYNAMIC_TOOL_NAMES]
+_TOOLSETS = {
+    "core": _COMPACT_TOOLS,
+    "arsenal": [t for t in _COMPACT_TOOLS
+                if t["name"].startswith("arsenal")
+                or t["name"] in ("chain_show", "class_members")],
+    "full": TOOLS,
+}
+_TOOLSET_INFO = {"default": "core", "available": ["core", "arsenal", "full"],
+                 "counts": {k: len(v) for k, v in _TOOLSETS.items()}}
+
+
 def _tool_text(result) -> tuple[str, dict | None]:
     if isinstance(result, dict) and "payload" in result:
         payload = result["payload"]
@@ -905,15 +1028,29 @@ def handle(req):
     if method == "initialize":
         return {"jsonrpc": "2.0", "id": rid, "result": {
             "protocolVersion": PROTOCOL,
-            "capabilities": {"tools": {"listChanged": False}},
+            "capabilities": {
+                "tools": {"listChanged": False},
+                "experimental": {"toolsets": _TOOLSET_INFO},
+            },
             "serverInfo": {"name": "spydermonkey", "version": VERSION},
+            "instructions": (
+                "tools/list defaults to the compact 'core' surface (core tools + "
+                "grouped arsenal_chain / arsenal_class / arsenal_tool dispatchers). "
+                "Request tools/list with params {\"toolset\":\"full\"} for the "
+                "complete surface; legacy per-chain/class/tool names remain callable."
+            ),
         }}
     if method in ("notifications/initialized", "initialized"):
         return None
     if method == "ping":
         return {"jsonrpc": "2.0", "id": rid, "result": {}}
     if method == "tools/list":
-        return {"jsonrpc": "2.0", "id": rid, "result": {"tools": TOOLS}}
+        params = req.get("params") or {}
+        ts = params.get("toolset") if isinstance(params, dict) else None
+        listed = _TOOLSETS.get(ts) if isinstance(ts, str) else None
+        if listed is None:
+            listed = _COMPACT_TOOLS
+        return {"jsonrpc": "2.0", "id": rid, "result": {"tools": listed}}
     if method == "resources/list":
         return {"jsonrpc": "2.0", "id": rid, "result": {"resources": []}}
     if method == "prompts/list":
@@ -956,7 +1093,9 @@ def _test() -> int:
                 r in schema.get("properties", {}) for r in t.get("required", [])):
             errors.append(f"{t.get('name')}: required property missing from schema")
     payload = {"version": VERSION, "protocol": PROTOCOL, "ok": not errors,
-               "count": len(TOOLS), "tools": names, "errors": errors}
+               "count": len(TOOLS), "default_count": len(_COMPACT_TOOLS),
+               "toolsets": _TOOLSET_INFO,
+               "tools": names, "errors": errors}
     print(json.dumps(payload, indent=2))
     return 0 if not errors else 1
 

@@ -25,6 +25,8 @@ Distributed: point --controller at a running fleet_agent controller; the
 partition enqueues there (nodes run beacons; results return via /result).
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os

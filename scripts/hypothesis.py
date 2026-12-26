@@ -708,6 +708,126 @@ PRIOR_ALIASES = {"IDOR": "BOUNDARY", "AUTHZ": "BOUNDARY",
                  "MASSASSIGN": "BOUNDARY", "BIZLOGIC": "REPLAY"}
 
 
+def _memory_asset_key(asset) -> str:
+    """Normalize an asset for MNEMOSYNE matching: scheme+host+path for URLs
+    (query form never defeats the comparison), else the lowercased string."""
+    value = str(asset or "").strip()
+    if not value:
+        return ""
+    if value.startswith(("http://", "https://")):
+        from urllib.parse import urlsplit
+        sp = urlsplit(value)
+        return f"{sp.scheme.lower()}://{sp.netloc.lower()}{sp.path.rstrip('/')}"
+    return value.lower()
+
+
+def apply_memory(cards: list[dict], memory: dict | None,
+                 ledger: list[dict] | None = None) -> list[dict]:
+    """MNEMOSYNE auto-boost + negative-result de-prioritization (v8.3).
+
+    `memory` is the profile from memory_engine.target_memory:
+      {archetypes: [...], memory_boost: [{class, score, ...}],
+       negative_results: [{cls, asset, method, reason, ...}]}
+
+    Pure and fail-open: no memory = no change. Signals applied:
+      - a class with a historical memory boost gets up to +35% score
+      - a class that historically co-occurs with an already CONFIRMED class
+        in this engagement gets up to +20% (MNEMOSYNE co-occurrence hint)
+      - a card matching a recorded negative on the SAME asset+class is
+        strongly demoted (×0.25)
+      - class-level negatives demote an unconfirmed class modestly (×0.6)
+    Each card is annotated (`memory_boost`, `cooccurrence_boost`,
+    `negative_prior`) and its `why` trace records the signal so the reasoning
+    stays auditable."""
+    if not cards or not isinstance(memory, dict):
+        return cards
+    boosts: dict[str, float] = {}
+    for b in (memory.get("memory_boost") or []):
+        if not isinstance(b, dict):
+            continue
+        cls = str(b.get("class", "")).upper()
+        if cls:
+            try:
+                boosts[cls] = max(boosts.get(cls, 0.0),
+                                  float(b.get("score") or 0.0))
+            except (TypeError, ValueError):
+                continue
+    bmax = max(boosts.values()) if boosts else 0.0
+    co: dict[str, dict] = {}
+    for b in (memory.get("cooccurrence_boost") or []):
+        if not isinstance(b, dict):
+            continue
+        cls = str(b.get("class", "")).upper()
+        if not cls:
+            continue
+        try:
+            cnt = float(b.get("count") or 0.0)
+        except (TypeError, ValueError):
+            cnt = 0.0
+        if cnt <= 0:
+            continue
+        rec = co.setdefault(cls, {"count": 0.0, "via": []})
+        rec["count"] += cnt
+        for via in (b.get("via") or []):
+            v = str(via).upper()
+            if v and v not in rec["via"]:
+                rec["via"].append(v)
+    cmax = max((r["count"] for r in co.values()), default=0.0)
+    negs = [n for n in (memory.get("negative_results") or [])
+            if isinstance(n, dict)]
+    confirmed = _confirmed_classes(ledger or [])
+
+    def _add_why(card, line):
+        why = card.setdefault("why", [])
+        if line not in why:
+            why.append(line)
+
+    for c in cards:
+        cls = str(c.get("cls", "")).upper()
+        score = float(c.get("score") or 0.0)
+        if bmax > 0 and cls in boosts:
+            bn = boosts[cls] / bmax
+            score *= (1.0 + 0.35 * bn)
+            c["memory_boost"] = round(bn, 3)
+            _add_why(c, f"MNEMOSYNE boost: class '{cls}' historical score "
+                        f"{boosts[cls]:.1f} on matching target archetypes")
+        if cmax > 0 and cls in co:
+            cn = min(1.0, co[cls]["count"] / cmax)
+            score *= (1.0 + 0.20 * cn)
+            c["cooccurrence_boost"] = round(cn, 3)
+            vias = ", ".join(co[cls]["via"][:3]) or "confirmed class"
+            _add_why(c, f"MNEMOSYNE co-occurrence: class '{cls}' follows {vias} "
+                        f"across {int(co[cls]['count'])} historical campaign(s)")
+        ckey = _memory_asset_key(c.get("asset"))
+        same = [n for n in negs
+                if str(n.get("cls", "")).upper() == cls and ckey
+                and _memory_asset_key(n.get("asset")) == ckey]
+        cls_negs = [n for n in negs
+                    if str(n.get("cls", "")).upper() == cls]
+        if same:
+            score *= 0.25
+            last = same[0]
+            c["negative_prior"] = {
+                "scope": "asset", "count": len(same),
+                "last": last.get("created"),
+                "reason": str(last.get("reason") or last.get("method") or "")[:120],
+            }
+            _add_why(c, f"MNEMOSYNE negative prior: {len(same)} cleared/"
+                        f"disproven probe(s) on this asset+class — de-prioritized")
+        elif cls_negs and cls not in confirmed:
+            score *= 0.6
+            last = cls_negs[0]
+            c["negative_prior"] = {
+                "scope": "class", "count": len(cls_negs),
+                "last": last.get("created"),
+                "reason": str(last.get("reason") or last.get("method") or "")[:120],
+            }
+            _add_why(c, f"MNEMOSYNE negative prior: {len(cls_negs)} cleared/"
+                        f"disproven probe(s) for class '{cls}' — de-prioritized")
+        c["score"] = round(max(0.0, min(score, 1.0)), 3)
+    return cards
+
+
 def rank(cards: list[dict], state: dict) -> list[dict]:
     priors = state.get("priors") or {}
     class_priors = priors.get("class_priors", {}) if isinstance(priors, dict) else {}
@@ -722,6 +842,7 @@ def rank(cards: list[dict], state: dict) -> list[dict]:
         if c["cls"] in _confirmed_classes(state["ledger"]):
             score *= 1.15
         c["score"] = round(min(score, 1.0), 3)
+    apply_memory(cards, state.get("memory"), state.get("ledger"))
     return sorted(cards, key=lambda c: -c["score"])
 
 
