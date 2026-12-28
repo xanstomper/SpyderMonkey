@@ -112,12 +112,18 @@ import shiki  # noqa: E402  # SHIKI — the command (mandate 8)
 import learn  # noqa: E402  # LEARN — autonomous learning loop
 import coverage as cov  # noqa: E402  # COVERAGE — gap analysis and lane completeness
 import prove  # noqa: E402  # PROVE — automated capability prover
+import proof_engine  # noqa: E402  # v8.7 finding proof engine
+import identity_matrix  # noqa: E402  # v8.7 identity matrix
+import lab_bench  # noqa: E402  # v8.7 lab ground-truth bench
+import fossil_hunter  # noqa: E402  # v8.7 fossil/legacy hunter
+import hunt_pipeline  # noqa: E402  # v8.7 one-command hunt
+import coverage_report  # noqa: E402  # v8.7 coverage + disclosure
 
 # Local imports for error-oracle and scope-hook-install
 import error_oracle  # noqa: E402
 import scope_hook_install  # noqa: E402
 
-VERSION = "8.6.0"
+VERSION = "8.7.1"
 SCHEMA = 4
 
 
@@ -565,6 +571,11 @@ def _context_packet(target: str, goal: str, top: int = 6,
     }
 
 
+# Default context-packet lanes (v8.7.1): the CVE/CAPEC surge adds ~377k docs
+# and ~72s to a cold build; a packet does not need it. `--deep` restores all.
+DEFAULT_INJECT_KINDS = ("canon", "skill", "tool", "sigma", "gtfobin")
+
+
 def cmd_inject(args):
     """THE CONTEXT PACKET (v7.4 — the retrieval layer): route verdict + kernel
     directive + session state + the top canon/skill/tool knowledge for the goal,
@@ -582,8 +593,16 @@ def cmd_inject(args):
     classes = sorted({str(r.get("cls", "")).upper() for r in confirmed
                       if r.get("cls")})
     terms = " ".join([goal, route["primary"], *classes]).strip()
-    kinds = tuple(k.strip() for k in args.kinds.split(",")
-                  if k.strip()) if args.kinds else None
+    # Default lanes are deliberately SCOPED: the full corpus includes the
+    # 377k-entry CVE/CAPEC surge, and a cold full-index build costs ~84s (vs
+    # ~5s for the lanes a context packet actually consumes). `--deep` opts into
+    # the whole corpus when exhaustive retrieval is the job.
+    if args.kinds:
+        kinds = tuple(k.strip() for k in args.kinds.split(",") if k.strip())
+    elif getattr(args, "deep", False):
+        kinds = None
+    else:
+        kinds = DEFAULT_INJECT_KINDS
     hits = cr.query(terms, top=args.top, budget=args.budget, kinds=kinds)
 
     directive = None
@@ -8790,7 +8809,9 @@ def _build_parser() -> argparse.ArgumentParser:
     ij.add_argument("--top", type=int, default=8, help="max knowledge hits")
     ij.add_argument("--budget", type=int, default=6000, help="max knowledge snippet chars")
     ij.add_argument("--kinds", default=None,
-                    help="comma list of canon,skill,expanded,tool (default all)")
+                    help="comma list of canon,skill,expanded,tool,sigma,cve,capec,gtfobin (default canon+skill+tool+sigma+gtfobin)")
+    ij.add_argument("--deep", action="store_true",
+                    help="search the FULL corpus (all lanes, incl. the 377k CVE/CAPEC surge) — ~84s cold build")
 
     fd = sub.add_parser("foundation", help="print THE FOUNDATION spec (v7.5): the seven-layer agent red-teaming protocol — the new shape")
     fd.add_argument("--file", action="store_true", help="print path only")
@@ -9000,6 +9021,90 @@ def _build_parser() -> argparse.ArgumentParser:
     p_run = prove_sub.add_parser("run", help="run checks and compare to baseline")
     p_run.add_argument("--no-baseline", action="store_true")
     prove_sub.add_parser("baseline", help="write the baseline")
+
+    # v8.7 — PROOF ENGINE / IDENTITY MATRIX / LAB BENCH (brain-dead contract)
+    proof_p = sub.add_parser("proof", help="PROOF ENGINE: hypothesis -> CONFIRMED/DISPROVEN (proof run --spec f.json --json)")
+    proof_sub = proof_p.add_subparsers(dest="proof_cmd", required=True)
+    for _n in ("run", "replay"):
+        _p = proof_sub.add_parser(_n)
+        _p.add_argument("--spec" if _n == "run" else "--bundle", required=True)
+        _p.add_argument("--out")
+        _p.add_argument("--json", action="store_true")
+    _p = proof_sub.add_parser("verify")
+    _p.add_argument("--bundle", required=True)
+    _p.add_argument("--json", action="store_true")
+    _p = proof_sub.add_parser("classes")
+    _p.add_argument("--json", action="store_true")
+
+    ident_p = sub.add_parser("identity", help="IDENTITY MATRIX: authenticated BOLA/IDOR tester (identity run --requests capture.har --json)")
+    ident_sub = ident_p.add_subparsers(dest="identity_cmd", required=True)
+    _p = ident_sub.add_parser("add")
+    _p.add_argument("--name", required=True)
+    _p.add_argument("--rank", type=int, default=0)
+    _p.add_argument("--header", action="append", default=[])
+    _p.add_argument("--cookie", default="")
+    _p.add_argument("--login-url", default="")
+    _p.add_argument("--login-data", default="")
+    _p.add_argument("--whoami-url", default="")
+    _p.add_argument("--whoami-expect", default="")
+    _p.add_argument("--json", action="store_true")
+    for _n in ("list", "check"):
+        _p = ident_sub.add_parser(_n)
+        _p.add_argument("--json", action="store_true")
+    _p = ident_sub.add_parser("import-har")
+    _p.add_argument("--har", required=True)
+    _p.add_argument("--out")
+    _p.add_argument("--json", action="store_true")
+    _p = ident_sub.add_parser("run")
+    _p.add_argument("--requests", required=True)
+    _p.add_argument("--identities", default="")
+    _p.add_argument("--out")
+    _p.add_argument("--json", action="store_true")
+
+    lab_p = sub.add_parser("lab", help="LAB BENCH: ground-truth precision/recall (lab bench --json)")
+    lab_sub = lab_p.add_subparsers(dest="lab_cmd", required=True)
+    _p = lab_sub.add_parser("bench")
+    _p.add_argument("--baseline", default="")
+    _p.add_argument("--write-baseline", action="store_true")
+    _p.add_argument("--out")
+    _p.add_argument("--md-out")
+    _p.add_argument("--json", action="store_true")
+    _p = lab_sub.add_parser("serve")
+    _p.add_argument("--port", type=int, default=8899)
+
+    # v8.7 mandate layer — fossil hunter / hunt pipeline / disclosure report
+    fossil_p = sub.add_parser("fossil", help="FOSSIL HUNTER: abandoned/legacy surface (fossil hunt --domain IN-SCOPE --json)")
+    fossil_sub = fossil_p.add_subparsers(dest="fossil_cmd", required=True)
+    _p = fossil_sub.add_parser("hunt")
+    _p.add_argument("--domain", default="")
+    _p.add_argument("--base-url", default="")
+    _p.add_argument("--no-probe", action="store_true")
+    _p.add_argument("--out")
+    _p.add_argument("--json", action="store_true")
+
+    hunt_p = sub.add_parser("hunt", help="HUNT: one-command autonomous pipeline (hunt run --target URL --json)")
+    hunt_sub = hunt_p.add_subparsers(dest="hunt_cmd", required=True)
+    _p = hunt_sub.add_parser("run")
+    _p.add_argument("--target", required=True)
+    _p.add_argument("--state", default="hunt-state.json")
+    _p.add_argument("--seed", action="append", default=[])
+    _p.add_argument("--identity", default="")
+    _p.add_argument("--force", action="store_true")
+    _p.add_argument("--report-out", default="")
+    _p.add_argument("--json", action="store_true")
+
+    disc_p = sub.add_parser("disclose", help="DISCLOSURE REPORT + coverage map (disclose build --state hunt-state.json --json)")
+    disc_sub = disc_p.add_subparsers(dest="disclose_cmd", required=True)
+    _p = disc_sub.add_parser("build")
+    _p.add_argument("--state", required=True)
+    _p.add_argument("--out", default="")
+    _p.add_argument("--json-out", default="")
+    _p.add_argument("--json", action="store_true")
+    _p = disc_sub.add_parser("coverage")
+    _p.add_argument("--state", required=True)
+    _p.add_argument("--json", action="store_true")
+
+
     
     # v6.0 — the 32 domain commands (5 subactions each): 40 → 200 subcommands
     for _d in DOMAINS:
@@ -9297,6 +9402,18 @@ def _dispatch(a) -> int:
         return cov.main(a) or 0
     if a.cmd == "prove":
         return prove.main(a) or 0
+    if a.cmd == "proof":
+        return proof_engine.main(a)
+    if a.cmd == "identity":
+        return identity_matrix.main(a)
+    if a.cmd == "lab":
+        return lab_bench.main(a)
+    if a.cmd == "fossil":
+        return fossil_hunter.main(a)
+    if a.cmd == "hunt":
+        return hunt_pipeline.main(a)
+    if a.cmd == "disclose":
+        return coverage_report.main(a)
     # v8.6: AUTONOMOUS — zero-friction single-command entry point
     if a.cmd == "autonomous":
         return cmd_autonomous(a) or 0

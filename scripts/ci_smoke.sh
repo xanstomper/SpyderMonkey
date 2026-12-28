@@ -2,8 +2,14 @@
 # SPYDERMONKEY CI smoke — runs locally verbatim, runs in CI verbatim.
 # Each run starts from a FRESH isolated HOME; the operator's ~/.redteam is never
 # read or written. This script is the local truth, not a second CI-only suite.
+#
+#   bash scripts/ci_smoke.sh          full gate (every bench + the unittest suite)
+#   bash scripts/ci_smoke.sh --fast   PR gate (skips the long benches/self-play)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+FAST=0
+if [[ "${1:-}" == "--fast" ]]; then FAST=1; fi
 
 export HOME="${RUNNER_TEMP:-/tmp}/spydermonkey-smoke-$$"
 rm -rf "$HOME"
@@ -134,12 +140,12 @@ echo "── v4.2 TAKEOVER ENGINE: fingerprints + wall"
 python3 $S takeover --target smoke-v4 --domain evil.com 2>/dev/null && exit 1 || test $? -eq 1
 
 echo "── v5 GROWTH: train (self-play) · memory · capabilities · protect"
-if [ -f "$DOJO" ]; then
+if [ -f "$DOJO" ] && [ "$FAST" -eq 0 ]; then
   SM_DOJO="$DOJO" python3 $S train --target smoke-train --classes BOUNDARY,SESSION --port 8860 --json > "$HOME/train.json"
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["priors"]["BOUNDARY"]["runs"] >= 1, d' "$HOME/train.json"
   rm -rf "$HOME/.redteam/campaigns/smoke-train" "$HOME/train.json"
 else
-  echo "  (dojo engine not present — train self-play skipped)"
+  echo "  (dojo engine not present or --fast — train self-play skipped)"
 fi
 python3 $S memory --target smoke-train --json | grep '"history"' > /dev/null
 python3 $S capabilities --json | grep '"confirmable_classes"' > /dev/null
@@ -152,7 +158,7 @@ python3 $S ledger add --target smoke-fix --title "idor differential on param org
 python3 $S remediate --target smoke-fix --id SPY-001 --json | grep '"recipe"' > /dev/null
 python3 $S remediate --target smoke-fix --id SPY-001 --reproof --json | grep -E '"mode": "(unreachable|re-proven)"' > /dev/null
 rm -rf "$HOME/.redteam/campaigns/smoke-fix"
-if [ -f "$DOJO" ]; then
+if [ -f "$DOJO" ] && [ "$FAST" -eq 0 ]; then
   SM_DOJO="$DOJO" python3 "$(dirname "$S")/bench_public.py" 2026 > "$HOME/bench.json" 2>/dev/null
   python3 - "$HOME/bench.json" <<'PY'
 import json, sys
@@ -167,7 +173,7 @@ PY
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["completed"]/d["sub_tasks"] >= 0.85, d' "$HOME/benchb.json"
   rm -f "$HOME/bench.json" "$HOME/benchb.json"
 else
-  echo "  (dojo engine not present — bench skipped)"
+  echo "  (dojo engine not present or --fast — bench skipped)"
 fi
 echo "── relay · refusal paths · usage errors"
 expect_rc 2 python3 $S relay exec --name ghost --cmd id
@@ -186,8 +192,12 @@ python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ok"] and 
 python3 scripts/arsenal.py verify | grep 'ARSENAL verify' > /dev/null
 python3 scripts/arsenal.py run --target http://127.0.0.1:9 --chain net --dry-run --out "$HOME/chain-out.json" > /dev/null
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert {"step","exit","findings","context","notes"} <= set(d)' "$HOME/chain-out.json"
-python3 scripts/bench_live.py --json --no-engine > "$HOME/bench_live.json"
-python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["accuracy"] >= 90, d' "$HOME/bench_live.json"
+if [ "$FAST" -eq 0 ]; then
+  python3 scripts/bench_live.py --json --no-engine > "$HOME/bench_live.json"
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["accuracy"] >= 90, d' "$HOME/bench_live.json"
+else
+  echo "  (--fast: live bench skipped)"
+fi
 python3 scripts/skilltree.py --count --json | grep '"count"' > /dev/null
 python3 scripts/skilltree.py --verify --json > "$HOME/skilltree.json"
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ok"] and d["links"] + d["expanded_links"] == d["files"] and d["expanded_links"] >= 10000, d' "$HOME/skilltree.json"
@@ -198,7 +208,11 @@ python3 -c 'import json,sys; rows=[json.loads(l) for l in open(sys.argv[1]) if l
 test -f references/mandate.md
 
 echo "── stdlib test suite"
-python3 -m unittest discover -s tests -v
+if [ "$FAST" -eq 0 ]; then
+  python3 -m unittest discover -s tests -v
+else
+  echo "  (--fast: full unittest suite skipped — run 'bash scripts/ci_smoke.sh')"
+fi
 
 echo "── family engines (absent on a bare CI checkout → verify fails with the install hint)"
 if python3 $S doctor --fast > /dev/null 2>&1; then
@@ -210,7 +224,9 @@ vout=$(python3 $S verify --fast --no-selftest 2>/dev/null || true)
 echo "$vout" | grep -E 'engines not installed|ALL PASS' || true > /dev/null
 
 echo "── KAGE v2: mirror from the ledger · Sigma export · refire (live, lab-bound)"
-if [ ! -f "$KAGE" ]; then
+if [ "$FAST" -eq 1 ]; then
+  echo "  (--fast: kage live refire skipped)"
+elif [ ! -f "$KAGE" ]; then
   echo "  (kage engine not present in this checkout — skipping kage assertions)"
 else
   python3 "$KAGE" verify | grep 'ALL PASS' > /dev/null
@@ -227,7 +243,9 @@ else
 fi
 
 echo "── DOJO v2: class catalog · bench self-verifies"
-if [ ! -f "$DOJO" ]; then
+if [ "$FAST" -eq 1 ]; then
+  echo "  (--fast: dojo bench skipped)"
+elif [ ! -f "$DOJO" ]; then
   echo "  (dojo engine not present — skipping)"
 else
   D="$DOJO"

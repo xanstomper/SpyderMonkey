@@ -1,3 +1,64 @@
+# v8.7.1 — RELEASE INTEGRITY PASS (drift, cold-index, docs, CI)
+
+- **Cold `inject` fixed.** A context packet used to build the FULL corpus index
+  (~492k docs, ~84s) on every fresh HOME. It now defaults to the curated lanes
+  (`canon+skill+tool+sigma+gtfobin`, ~5s) and gains `--deep` for the full
+  CVE/CAPEC surge. The 90s test timeout was a real flake, not a slow test.
+- **Deployed copies audited.** `version_audit` now checks the three real install
+  targets (Hermes skill · Claude command · OpenCode agent), not just the repo's
+  own version homes. On this machine it found the Hermes skill at **v8.2.0**
+  against a v8.7 repo — a five-release drift no audit saw.
+- **`scripts/sync_installs.sh`** (new): mirrors the source into the deployed
+  skill (corpus left in place), redeploys the carriers, and refuses to finish
+  while a copy is stale. `install.sh` runs it and no longer swallows audit rc.
+- **Docs truth.** README corrected: 34 confirmable classes (was 26), 20 testers
+  in two places (was 18), 86 installed executors (was 81), and a new
+  `Confirmable classes` row. `docs_audit` now checks classes + catalogued
+  executors and fails on stale `18`/`26`/`81` claims anywhere in README/SKILL.
+- **Version homes** cover all ten versioned scripts (four were unchecked).
+- **CI.** Fast gate for PRs (`--fast`: skips self-play + benches + full unittest
+  suite), full gate on main. The duplicate `ci.yml` workflow (same job, double
+  run on every push) is consolidated into `verify.yml`.
+- **Tests.** Scoped-index regression test; the two retrieval tests no longer pay
+  for the 84s full build.
+
+# v8.7.0 — PROOF ENGINE + IDENTITY MATRIX + LAB GROUND-TRUTH BENCH
+
+- **Proof engine** (`scripts/proof_engine.py`, `proof run|replay|verify|classes`):
+  hypothesis -> CONFIRMED / DISPROVEN / INCONCLUSIVE. Per-class differential
+  oracles (idor/bola, xss, sqli boolean/error/time, ssrf localhost canary,
+  auth-bypass, info-disclosure, redirect, cors, headers); verdict only on
+  2 unanimous replays; evidence bundle with hashes + redacted curl replay;
+  scope-authority gate refuses out-of-estate targets before any request.
+- **Identity matrix** (`scripts/identity_matrix.py`,
+  `identity add|list|check|run|import-har`): named identities with login
+  capture + whoami health + re-login refresh, HAR import, every request
+  replayed as every identity + unauthenticated, BOLA/IDOR and unauthenticated
+  exposure anomalies flagged with evidence hashes. Store chmod 600.
+- **Lab bench** (`scripts/lab_bench.py`, `lab bench|serve`): built-in
+  vulnerable lab app (stdlib, localhost, no Docker/downloads) with a patched
+  twin per class; per-class precision/recall/F1 scorecard, baseline
+  regression gate. Ground truth at ship: precision 1.0, recall 1.0
+  (15 TP / 0 FP / 0 FN / 11 TN incl. fossil fixtures), identity BOLA caught, 0 false positives.
+- **Fossil hunter** (`scripts/fossil_hunter.py`, `fossil hunt`): abandoned/
+  legacy surface — bundled-wordlist subdomain brute (system resolver only),
+  vhost probing, EOL stack fingerprinting, dead panels, exposed
+  .env/.git/backups/phpinfo, directory listing, stale-DNS takeover
+  candidates (detection only). Lab fixtures planted + patched twins.
+- **Hunt pipeline** (`scripts/hunt_pipeline.py`, `hunt run`): one command,
+  surface -> fossil -> identity -> hypothesize -> proof -> report,
+  checkpointed/resumable JSON state, no agent judgment calls between stages.
+- **Coverage map + disclosure report** (`scripts/coverage_report.py`,
+  `disclose build|coverage`): classes x endpoints x identities accounting
+  with explicit untested lists; client report from CONFIRMED bundles only
+  (severity, replay curl, evidence hashes, remediation), hypotheses in a
+  separate internal appendix. Coverage language, never "finds any bug".
+- **Mandate layer**: SKILL.md rewritten as the zero-context operator
+  mandate — decision tree, evidence standards, stop/escalate rules.
+- Brain-dead agent contract: `--json` everywhere, exit 0/1/2 =
+  confirmed-or-pass / disproven-or-clean / inconclusive-or-refused.
+  Stdlib only, zero external APIs.
+
 # v8.6.0 — AUTONOMOUS MODE: one-command red teaming, PROVE, BOMB/SHIKI/LEARN/GAPS
 
 - **AUTONOMOUS MODE** — zero-friction one-command red teaming (v8.6).

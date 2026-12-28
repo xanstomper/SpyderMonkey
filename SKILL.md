@@ -1,7 +1,7 @@
 ---
 name: spydermonkey
 description: "Trigger `spydermonkey`. SPYDERMONKEY — master dispatcher of the HolyShit family: the tree, the router, the full pipeline. Any agent, one skill, the whole war."
-version: 8.6.0
+version: 8.7.1
 author: Hermes Agent
 license: MIT
 platforms: [linux]
@@ -299,6 +299,74 @@ authority containing it: no authority or out-of-scope → rc=1 refusal. `verify`
 ends with a LIVE GATE PROOF and a 27-check selftest: it spins the lab replica,
 runs a real 3-gate confirmation, and requires CONFIRMED — the engine is
 exercised, not asserted.
+
+## THE MANDATE (v8.7 — read this one section, become the operator)
+
+You are the operator. No other context needed. Stdlib only, zero external
+APIs. Every command below takes `--json`; exit codes are the verdict:
+**0 = confirmed/pass, 1 = disproven/clean, 2 = inconclusive/refused/error.**
+Never interpret raw output when a JSON verdict exists. Never live-fire a
+target outside the declared estate (`~/.redteam/scope.json`) — the tools
+refuse, and a REFUSED verdict means STOP, not retry harder. Localhost/lab
+is always legal.
+
+### Decision tree — what to run, in order, no judgment calls
+
+1. **Prove the tools first.** `spydermonkey.py lab bench --json`
+   FAIL -> stop, report the failing class to Ben. PASS -> oracles are
+   measured (precision/recall in the scorecard); proceed.
+2. **One target, full hunt.** `spydermonkey.py hunt run --target <URL>
+   --state hunt-state.json --report-out report.md --json`
+   Runs surface -> fossil -> identity -> hypothesize -> proof -> report,
+   checkpointed in the state file. Interrupted? Rerun the same command;
+   finished stages skip. `--force` restarts.
+3. **Identities before hunt** (authenticated surface is where the money is):
+   `identity add` per account (rank: higher = more privileged), then
+   `identity check --json`. A dead session is re-logged-in automatically.
+4. **Single finding?** `proof run --spec finding.json --out bundle.json
+   --json`. CONFIRMED only on 2 unanimous oracle replays; DISPROVEN only
+   clean twice; INCONCLUSIVE means gather better evidence, never guess.
+5. **Abandoned surface?** `fossil hunt --domain <in-scope> --json` —
+   legacy stacks, dead panels, exposed .env/.git/backups, directory
+   listing, takeover candidates (detection only, never claim).
+6. **Report.** `disclose build --state hunt-state.json --out report.md
+   --json-out report.json --json`. Client report = CONFIRMED bundles only
+   + coverage map. Hypotheses live in the internal appendix. Never put a
+   hypothesis in front of a client as a finding.
+
+### Evidence standards (non-negotiable)
+
+- A finding is real only with a proof bundle: oracle verdict, evidence
+  SHA-256, redacted replay curl. No bundle = no claim.
+- Coverage language only: state classes tested, endpoints tested,
+  identities used, and the explicit untested list from the coverage map.
+  Never claim "finds any bug" — claim measured precision/recall + coverage.
+- Auth material never enters bundles, reports, or the repo. Identities
+  live in `~/.redteam/identities.json` (chmod 600).
+
+### Stop / escalate to Ben when
+
+- Any REFUSED verdict (scope), lab bench FAIL, or a CONFIRMED Critical.
+- A takeover candidate, exposed credential file, or fossil panel with
+  live data — detection only; claiming/exploiting further is Ben's call.
+- Coverage cannot reach the interesting surface (auth wall with no
+  identity, WAF blocking replays): report the gap, do not improvise
+  around scope or rate limits.
+
+### Command card
+
+```bash
+python3 scripts/spydermonkey.py lab bench --json
+python3 scripts/spydermonkey.py hunt run --target https://IN-SCOPE --json
+python3 scripts/spydermonkey.py proof run --spec finding.json --json
+python3 scripts/spydermonkey.py proof classes --json
+python3 scripts/spydermonkey.py identity add --name alice --rank 1 \
+    --login-url https://IN-SCOPE/login --login-data 'user=alice&pass=...' \
+    --whoami-url https://IN-SCOPE/whoami --whoami-expect alice --json
+python3 scripts/spydermonkey.py identity run --requests capture.har --json
+python3 scripts/spydermonkey.py fossil hunt --domain IN-SCOPE --json
+python3 scripts/spydermonkey.py disclose build --state hunt-state.json --json
+```
 
 ## Tooling
 

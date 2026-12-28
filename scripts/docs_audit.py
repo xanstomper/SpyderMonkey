@@ -54,10 +54,13 @@ def main() -> int:
         return 1
 
     tb = caps.get("tester_battery", {})
+    execs = caps.get("executors", {}) if isinstance(caps.get("executors"), dict) else {}
     live = {
         "corpus": int(caps.get("corpus", 0)),
+        "classes": len(caps.get("confirmable_classes", [])),
         "testers": len(tb) if isinstance(tb, (dict, list)) else int(tb),
         "mcp": len(mcp.get("tools", [])),
+        "exec_total": f"{int(execs.get('total', 0)):,}",
         "self_pct": str(bench.get("completion_rate")),
         "self_done": str(bench.get("completed")),
         "self_total": str(bench.get("sub_tasks")),
@@ -71,6 +74,7 @@ def main() -> int:
     expected = {
         "corpus_k": str(round(live["corpus"] / 1000)),
         "corpus": f"{live['corpus']:,}",
+        "classes": str(live["classes"]),
         "testers": str(live["testers"]),
         "mcp": str(live["mcp"]),
         "self_pct": live["self_pct"],
@@ -82,6 +86,7 @@ def main() -> int:
         "route_done": live["route_done"],
         "route_total": live["route_total"],
         "route_pct": live["route_pct"],
+        "exec_total": live["exec_total"],
     }
 
     checks = [
@@ -94,6 +99,9 @@ def main() -> int:
         (README, r"\| MCP tools \| \*\*(\d+)\*\*", ["mcp"]),
         (SKILL, r"as (\d+) MCP tools", ["mcp"]),
         (README, r"\| Differential testers \| \*\*(\d+) batteries\*\*", ["testers"]),
+        (README, r"\| Confirmable classes \| \*\*(\d+)\*\*", ["classes"]),
+        (README, r"\| Executors \| \*\*\d+ installed here of ([\d,]+) catalogued\*\*",
+         ["exec_total"]),
         (SKILL, r"the (\d+) PARALLEL SUB-TESTERS", ["testers"]),
         (SKILL, r"the (\d+) parallel sub-testers", ["testers"]),
         (README, r"benchmark-([\d.]+)%25%20self%20·%20([\d.]+)%25%20cross--range",
@@ -126,6 +134,23 @@ def main() -> int:
                     problems.append(f"{doc.name}: {key} = {got} (live {want})"
                                     f" — line {text[:m.start()].count(chr(10)) + 1}")
 
+    # Stale numbers must not survive a rename: a doc can pass the live checks
+    # above and still repeat an OLD count elsewhere ("18 differential testers"
+    # while the table says 20). These patterns are the ones already caught.
+    stale = [
+        (r"\b26 confirmable", "old confirmable-class count (live 34)"),
+        (r"\b18 differential (?:testers|batteries)", "old tester count (live 20)"),
+        (r"\b81 installed\b", "old installed-executor count (machine-dependent)"),
+        (r"\b81 of 1,605\b", "old installed-executor count (machine-dependent)"),
+    ]
+    for doc in (README, SKILL):
+        text = doc.read_text(encoding="utf-8")
+        for pat, why in stale:
+            for m in re.finditer(pat, text):
+                line = text[:m.start()].count(chr(10)) + 1
+                problems.append(f"{doc.name}: stale claim '{m.group(0)}' "
+                                f"({why}) — line {line}")
+
     ok = not problems
     if "--json" in sys.argv[1:]:
         print(json.dumps({"ok": ok, "problems": problems, "live": live}, indent=1))
@@ -133,8 +158,10 @@ def main() -> int:
         print("═══ SPYDERMONKEY DOCS AUDIT — README/SKILL vs the live registry ═══")
         if ok:
             print(f"  ✓ {len(checks)} claim pattern(s) grounded "
-                  f"(corpus {live['corpus']:,} · MCP {live['mcp']} · "
-                  f"testers {live['testers']} · bench {live['self_pct']}%/{live['cross_pct']}%)")
+                  f"(corpus {live['corpus']:,} · classes {live['classes']} · "
+                  f"MCP {live['mcp']} · testers {live['testers']} · "
+                  f"executors {live['exec_total']} · "
+                  f"bench {live['self_pct']}%/{live['cross_pct']}%)")
         else:
             for p in problems:
                 print(f"  ✗ {p}")

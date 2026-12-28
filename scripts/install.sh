@@ -4,9 +4,9 @@
 #   ./scripts/install.sh            install into $HOME (default)
 #   SMK_PREFIX=/opt ./install.sh    alternative prefix (system install)
 #
-# Installs: the CLI wrapper, the Claude Code + OpenCode carriers (deploy.sh),
-# the host-level hooks, the jail baseline. Prints a verification block.
-# Safe to re-run after upgrades or contract changes.
+# Installs: the CLI wrapper, the deployed skill mirror (Hermes), the Claude
+# Code + OpenCode carriers, the host-level hooks, the jail baseline. Prints a
+# verification block. Safe to re-run after upgrades or contract changes.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,8 +30,8 @@ EOF
 chmod +x "$BINDIR/spydermonkey"
 echo "✓ wrapper   $BINDIR/spydermonkey"
 
-# 2. Carriers (Claude Code command + OpenCode agent, pinned to the contract)
-"$REPO/agents/deploy.sh"
+# 2. Carriers + the deployed skill mirror (pinned to the contract + this version)
+"$REPO/scripts/sync_installs.sh"
 
 # 3. Host-level hooks (scope gate + sessionstart injector), merged safely
 python3 - <<EOF
@@ -57,7 +57,7 @@ EOF
 
 # 5. Verification block
 echo "── verification ──"
-python3 "$REPO/scripts/version_audit.py" || true
+python3 "$REPO/scripts/version_audit.py"
 "$BINDIR/spydermonkey" inmandate | head -4
 "$BINDIR/spydermonkey" jail check || echo "  (jail check: arm state reflects this install)"
 echo "═══ INSTALL COMPLETE — 'smk' available at $BINDIR/spydermonkey ═══"

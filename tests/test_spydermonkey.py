@@ -226,16 +226,30 @@ class CliTests(unittest.TestCase):
         self.assertIn("KNOWLEDGE", t.stdout)
         self.assertIn("ROUTE", t.stdout)
 
+    def test_inject_scoped_lanes_do_not_build_the_full_index(self):
+        """v8.7.1 — a context packet builds the curated lanes only. A cold FULL
+        index is ~84s (377k CVE/CAPEC docs), which used to blow the 90s test
+        budget and made the suite flaky under load."""
+        r = self.cli(["inject", "--target", "camp1", "--goal", "jwt ssrf api", "--json"])
+        self.assertEqual(r.returncode, 0, r.stderr)
+        cache = Path(self.env["SPYDERMONKEY_HOME"]) / "cache"
+        scoped = "context-index-" + "-".join(sorted(sm.DEFAULT_INJECT_KINDS)) + ".json"
+        self.assertTrue((cache / scoped).exists(),
+                        "inject must build the scoped lane cache")
+        self.assertFalse((cache / "context-index.json").exists(),
+                         "inject must NOT build the 84s full index by default")
+
     def test_context_router_is_deterministic(self):
         import context_router as crr
-        a = crr.query("jwt forge", top=4)
-        b = crr.query("jwt forge", top=4)
+        lanes = ("canon", "skill", "sigma", "gtfobin")
+        a = crr.query("jwt forge", top=4, kinds=lanes)
+        b = crr.query("jwt forge", top=4, kinds=lanes)
         self.assertEqual(a, b)
         self.assertTrue(a)
         self.assertTrue(all(h["kind"] in ("canon", "skill", "expanded", "tool",
                                           "sigma", "cve", "capec", "gtfobin")
                             for h in a))
-        idx = crr.build_index()
+        idx = crr.build_index(lanes)
         counts = {}
         for d in idx["docs"]:
             counts[d["k"]] = counts.get(d["k"], 0) + 1
@@ -411,18 +425,24 @@ class CliTests(unittest.TestCase):
 
     def test_retrieval_kind_balancing(self):
         """v7.6.3 — mix=True: canon/skill/tool/sigma each get seats; the 138k
-        expanded corpus can't shout over the curated lanes."""
+        expanded corpus can't shout over the curated lanes.
+
+        v8.7.1 — scoped to the curated lanes (a full index now costs ~84s
+        because of the 377k CVE/CAPEC surge; this test is about MIXING, not
+        about indexing every document)."""
         import context_router as crr
-        hits = crr.query("kerberos", top=8, budget=None, mix=True)
+        lanes = ("canon", "skill", "sigma", "gtfobin")
+        hits = crr.query("kerberos", top=8, budget=None, mix=True, kinds=lanes)
         self.assertTrue(hits)
         kinds_present = {h["kind"] for h in hits}
         # a multi-lane term must surface more than the expanded flood
         self.assertGreaterEqual(len(kinds_present), 2,
                                 f"kind-balancing failed: {kinds_present}")
-        pure = crr.query("kerberos", top=8, budget=None, mix=False)
+        pure = crr.query("kerberos", top=8, budget=None, mix=False, kinds=lanes)
         self.assertTrue(pure)  # mix=False still returns ranked hits
         # determinism holds under mix
-        self.assertEqual(hits, crr.query("kerberos", top=8, budget=None, mix=True))
+        self.assertEqual(hits, crr.query("kerberos", top=8, budget=None,
+                                         mix=True, kinds=lanes))
 
     def test_planner_fuzz_lane_and_artifact_verify(self):
         """v7.6.3 — materialized artifacts route the planner into the fuzz

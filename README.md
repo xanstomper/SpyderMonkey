@@ -10,7 +10,7 @@
 the tree, the router, the autonomous kernel, the published benchmarks, and the full
 engagement pipeline in one stdlib-only CLI.**
 
-[![Version](https://img.shields.io/badge/version-8.6.0-blueviolet?style=for-the-badge)](#the-cli)
+[![Version](https://img.shields.io/badge/version-8.7.1-blueviolet?style=for-the-badge)](#the-cli)
 [![Python](https://img.shields.io/badge/python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](#quickstart)
 [![Platform](https://img.shields.io/badge/platform-Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)](#quickstart)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen?style=for-the-badge)](#why-its-so-powerful)
@@ -195,7 +195,7 @@ its audit trail, and writes are atomic with `0600` permissions.
 ### 5. The pipeline — one command, ten engines
 
 Also in the toolbox: **`fleet`** dispatches every mandate as its own parallel
-agent with a real brief; **`arsenal`** wraps 81 installed tools (1,605 catalogued)
+agent with a real brief; **`arsenal`** wraps 86 installed tools (1,605 catalogued)
 in feeding chains
 (nmap, masscan, httpx, nuclei, gobuster, testssl, dnsx, subfinder, whatweb,
 wafw00f, nikto, dig, curl, ffuf, naabu, amass, katana, dalfox, tlsx, gau) behind
@@ -265,9 +265,10 @@ war report, exit rc=5, zero human input.
 | Self-benchmark | **93.82%** — 319/340 sub-tasks, anti-memorization | `bench_public.py`, seeded + reproducible |
 | Cross-range benchmark | **93.75%** — 30/32 on an independent codebase | `bench_public.py 2026 b` |
 | Differential testers | **20 batteries** — INJECTION 14 markers · TRAVERSAL 8 encodings · SSRF 7 targets · IDOR 8 payloads · AUTHZ 6 · AUTHN 8 · BIZLOGIC 6 · NOSQL 7 · CRLF 4 · REDIRECT 5 · HARVEST 15 paths · DIRECTORY 10 roots · CORS/REPLAY header & idempotency differentials | `selftest` |
+| Confirmable classes | **34** — 24 base classes + 10 composite chains (cors_credential_read · idor_data_leak · ssti_rce · redirect_oauth · …) | `capabilities` |
 | Chain patterns | **10 kill-chain patterns**, same-origin pairing (+ cors_credential_read · nosql_authn) | `chain detect` |
 | MCP tools | **446** — every engine surfaced to every MCP client (compact 64-tool default; `toolset: full` = 446) | `mcp --test` |
-| Executors | **81 installed of 1,605 catalogued** — scope-gated, chain-feeding | `arsenal` / `capabilities` |
+| Executors | **86 installed here of 1,605 catalogued** — machine-dependent; scope-gated, chain-feeding | `arsenal` / `capabilities` |
 | Reasoning engine | **4 generators** (surface · cve-map · variant · chain) → ranked, wall-checked hypothesis cards + a model brief; priors-weighted; scope-marked | `hypothesis gen` |
 | Detection patterns | **15 kage patterns** + Sigma export + live refire | [kage](https://github.com/xanstomper/kage) |
 | Takeover fingerprints | **10 dangling-CNAME services**, read-only NO-GAIN | `takeover` |
@@ -362,7 +363,7 @@ $ spydermonkey capabilities --json
 ```
 
 The dispatcher **introspects itself live** — never a hand-written doc: which of
-the 10 engines are present on this machine, the 26 confirmable vulnerability
+the 10 engines are present on this machine, the 34 confirmable vulnerability
 classes, per-tester battery sizes, the 10 takeover fingerprints, the real
 executor inventory (what's actually installed *here*), kernel directives, corpus
 size, and the learned priors. Machine-readable; the planner and any bolted-in
@@ -398,7 +399,7 @@ campaign artifacts on its first run.
   real deliverables (never declared), a **finding ledger** with triager gates
   (scope · evidence · duplicates — downgraded, never suppressed), the **3-gate
   confirmation engine** (baseline → attack → measurable diff → CONFIRMED, or
-  nothing registers), **18 differential testers**, a **chain detector** (10
+  nothing registers), **20 differential testers**, a **chain detector** (10
   patterns turning low findings into high-impact kill chains), **coverage** with
   the gap list, the joint **war report**, and **remote execution nodes**
   (Ed25519 ssh relays, scope-checked). `mission` runs all of it in one command.
@@ -490,6 +491,27 @@ report-not-attack deliverable bar. Release: `/spydermonkey off` (or agent switch
 
 ---
 
+## The mandate: proof engine, identity matrix, lab bench, fossil hunter, hunt pipeline (v8.7)
+
+Brain-dead for any coding agent: one command in, one JSON verdict out,
+zero external APIs. `lab bench` proves every oracle against built-in
+ground truth (vulnerable endpoint + patched twin per class, precision and
+recall scored). `proof run --spec finding.json` turns a hypothesis into
+CONFIRMED / DISPROVEN / INCONCLUSIVE with replayable evidence — confirmed
+only when the oracle trips twice. `identity run --requests capture.har`
+replays every request as every stored identity plus unauthenticated and
+flags BOLA/IDOR anomalies. Out-of-scope targets are refused before any
+request is sent.
+
+```bash
+python3 scripts/spydermonkey.py lab bench --json
+python3 scripts/spydermonkey.py proof run --spec finding.json --json
+python3 scripts/spydermonkey.py identity run --requests capture.har --json
+python3 scripts/spydermonkey.py hunt run --target https://IN-SCOPE --json
+python3 scripts/spydermonkey.py fossil hunt --domain IN-SCOPE --json
+python3 scripts/spydermonkey.py disclose build --state hunt-state.json --json
+```
+
 ## Quickstart
 
 ```bash
@@ -556,7 +578,7 @@ git clone https://github.com/xanstomper/spydermonkey.git \
 | `gate --target T --url U --attack-query Q [--confirm TOK] [--prove SPY-NNN] [--cookie C] [--json-body J --attack-body J2]` | the **3-gate confirmation engine** — headers, cookies, JSON bodies |
 | `chain detect\|plan --target T [--id CH-NNN]` | **10 chain patterns** — low findings combine into high-impact kill chains |
 | `context set\|show --target T` | session context: endpoints · roles · credentials · functions |
-| `testers --target T --url U [--url U2 …] \| --demo` | the **18 differential batteries**, deduped into the ledger |
+| `testers --target T --url U [--url U2 …] \| --demo` | the **20 differential batteries**, deduped into the ledger |
 | `hypothesis gen\|brief --target T [--url U] [--kinds K]` | the **reasoning engine**: ranked hypothesis cards (surface/cve-map/variant/chain) + the model brief that guides any model through the 3-gate loop |
 | `coverage --target T` | phase × deliverable matrix + findings histogram + the gap list |
 | `report --target T [--format md\|json\|sarif] [--output F]` | the joint **war report**: findings + proofs + chains + coverage + detection + pricing |

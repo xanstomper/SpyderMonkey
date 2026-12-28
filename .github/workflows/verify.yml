@@ -10,6 +10,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
 
-      - name: CI smoke suite (script = local truth)
+      # PR gate: the deterministic control plane (CLI · scope · ledger ·
+      # campaigns · testers · MCP · skilltree). Skips the long self-play/bench
+      # blocks so a small change gets a signal in minutes, not 15.
+      - name: CI smoke — fast gate (PR)
+        if: github.event_name == 'pull_request'
+        run: bash scripts/ci_smoke.sh --fast
+
+      # Main gate: everything, including the published benchmarks and the full
+      # unittest suite. Same script as local — no CI-only second suite.
+      - name: CI smoke — full gate (main)
+        if: github.event_name != 'pull_request'
         run: bash scripts/ci_smoke.sh
