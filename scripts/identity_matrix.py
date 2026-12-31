@@ -31,7 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proof_engine import http_request, scope_ok, sensitive_hits, sha, curl_command  # noqa: E402
 
-VERSION = "8.7.1"
+VERSION = "8.7.2"
 STATIC_EXT = (".css", ".js", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico",
               ".woff", ".woff2", ".ttf", ".map", ".mp4", ".webp")
 FIELD_RE = re.compile(r'"([A-Za-z0-9_]*(?:email|owner|user|account|balance|ssn|'

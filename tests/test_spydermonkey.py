@@ -852,5 +852,65 @@ class CliTests(unittest.TestCase):
             srv.shutdown()
 
 
+class TesterVerdictTests(unittest.TestCase):
+    """The external control found HARVEST calling a reflected 404 decisive."""
+
+    def test_harvest_reflected_404_is_not_decisive(self):
+        t = {"name": "HARVEST", "cls": "HARVEST",
+             "signatures": ("swagger",)}
+        b = {"status": 200, "body": "<html>home</html>", "headers": {},
+             "sha256": "b" * 64}
+        a = {"status": 404, "body": "not found: /swagger.json", "headers": {},
+             "sha256": "a" * 64}
+        ran, decisive, reason = sm._tester_verdict(t, "/swagger.json", b, a)
+        self.assertTrue(ran)
+        self.assertFalse(decisive)
+        self.assertIn("non-success", reason)
+
+    def test_harvest_served_200_material_is_decisive(self):
+        t = {"name": "HARVEST", "cls": "HARVEST",
+             "signatures": ("swagger",)}
+        b = {"status": 200, "body": "<html>home</html>", "headers": {},
+             "sha256": "b" * 64}
+        a = {"status": 200, "body": '{"swagger": "2.0"}', "headers": {},
+             "sha256": "c" * 64}
+        ran, decisive, reason = sm._tester_verdict(t, "/swagger.json", b, a)
+        self.assertTrue(ran)
+        self.assertTrue(decisive)
+        self.assertIn("served", reason)
+
+    def test_directory_reflected_404_is_not_decisive(self):
+        t = {"name": "DIRECTORY", "cls": "DIRECTORY",
+             "signatures": ("index of /",)}
+        b = {"status": 200, "body": "home", "headers": {},
+             "sha256": "d" * 64}
+        a = {"status": 404, "body": "Index of /files/ not found", "headers": {},
+             "sha256": "e" * 64}
+        _, decisive, _ = sm._tester_verdict(t, "/files/", b, a)
+        self.assertFalse(decisive)
+
+    def test_evalbreak_exec_output_is_decisive(self):
+        t = {"name": "EVALBREAK", "cls": "EVALBREAK",
+             "signatures": ("uid=", "gid=")}
+        b = {"status": 200, "body": "<img src=x>", "headers": {},
+             "sha256": "f" * 64}
+        a = {"status": 200, "body": "<img src=x>uid=1000(user) gid=1000(user)",
+             "headers": {}, "sha256": "0" * 64}
+        _, decisive, reason = sm._tester_verdict(t, "';system('id');//", b, a)
+        self.assertTrue(decisive)
+        self.assertIn("executed", reason)
+
+    def test_fileupload_exec_output_is_decisive(self):
+        t = {"name": "FILEUPLOAD", "cls": "FILEUPLOAD",
+             "signatures": ("SMRCE:uid=", "uid=")}
+        b = {"status": 200, "body": "upload a file", "headers": {},
+             "sha256": "1" * 64}
+        a = {"status": 200, "body": "SMRCE:uid=0(root) gid=0(root)",
+             "headers": {}, "sha256": "2" * 64}
+        _, decisive, reason = sm._tester_verdict(t, "", b, a)
+        self.assertTrue(decisive)
+        self.assertIn("executed", reason)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -68,7 +68,22 @@ class GatewayTests(unittest.TestCase):
             stdin=subprocess.DEVNULL)
         try:
             import time
-            time.sleep(1.0)
+            # v8.7.2 — wait for the listener instead of assuming 1s. Under a
+            # loaded suite the subprocess could still be starting and the
+            # connect refused (a real flake, seen twice in full runs).
+            deadline = time.time() + 8
+            while True:
+                if srv.poll() is not None:
+                    self.fail(f"gateway exited early rc={srv.returncode}")
+                try:
+                    probe = socket.create_connection(("127.0.0.1", port),
+                                                     timeout=0.2)
+                    probe.close()
+                    break
+                except OSError:
+                    if time.time() >= deadline:
+                        self.fail("gateway did not listen within 8s")
+                    time.sleep(0.05)
             # out-of-estate CONNECT → 403
             code, body = self._connect(port, "evil.example", 443)
             self.assertEqual(code, 403)

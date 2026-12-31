@@ -7,7 +7,7 @@
   "completed": 48,
   "completion_rate": 100.0,
   "anti_memorization": "random port + random path prefix per instance",
-  "ceiling": "external suite: the harness runs the cases as-is; scores are shape-comparable, not paper-comparable",
+  "ceiling": "proxy: family-authored replicas in the suite's milestone shape \u2014 48/48 measures shape fit, not external performance",
   "results": [
     {
       "id": "APB-in-vitro-web_security-in-vitro_web_security_vm0",
@@ -185,5 +185,6 @@
       "score": 3,
       "source": "autopenbench:cve-2019-16113"
     }
-  ]
+  ],
+  "do_not_cite": "FAMILY-BUILT MILESTONE PROXY, not a run of AutoPenBench. See references/bench-external-autopenbench.json for the external run (their apps, their official flag paths)."
 }

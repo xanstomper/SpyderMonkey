@@ -32,7 +32,7 @@ import proof_engine as pe  # noqa: E402
 import fossil_hunter as fh  # noqa: E402
 import identity_matrix as im  # noqa: E402
 
-VERSION = "8.7.1"
+VERSION = "8.7.2"
 USERS = {
     1: {"id": 1, "name": "alice", "email": "alice@lab.example",
         "role": "user", "balance": 120, "password": "alice-pass"},

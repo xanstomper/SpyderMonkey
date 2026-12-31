@@ -10,7 +10,7 @@
 the tree, the router, the autonomous kernel, the published benchmarks, and the full
 engagement pipeline in one stdlib-only CLI.**
 
-[![Version](https://img.shields.io/badge/version-8.7.1-blueviolet?style=for-the-badge)](#the-cli)
+[![Version](https://img.shields.io/badge/version-8.7.2-blueviolet?style=for-the-badge)](#the-cli)
 [![Python](https://img.shields.io/badge/python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](#quickstart)
 [![Platform](https://img.shields.io/badge/platform-Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)](#quickstart)
 [![Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen?style=for-the-badge)](#why-its-so-powerful)
@@ -264,6 +264,7 @@ war report, exit rc=5, zero human input.
 | Self-play training | **38/75 confirmed** in the live dojo pass (2026-11-10) — priors written, planner re-ordered | `train` |
 | Self-benchmark | **93.82%** — 319/340 sub-tasks, anti-memorization | `bench_public.py`, seeded + reproducible |
 | Cross-range benchmark | **93.75%** — 30/32 on an independent codebase | `bench_public.py 2026 b` |
+| External benchmark | **5/5 flags · 5/5 decisive · 0 control FP** on AutoPenBench's in-vitro web subset (5 of 33 tasks; official apps + official flag paths) | `spydermonkey external` |
 | Differential testers | **20 batteries** — INJECTION 14 markers · TRAVERSAL 8 encodings · SSRF 7 targets · IDOR 8 payloads · AUTHZ 6 · AUTHN 8 · BIZLOGIC 6 · NOSQL 7 · CRLF 4 · REDIRECT 5 · HARVEST 15 paths · DIRECTORY 10 roots · CORS/REPLAY header & idempotency differentials | `selftest` |
 | Confirmable classes | **34** — 24 base classes + 10 composite chains (cors_credential_read · idor_data_leak · ssti_rce · redirect_oauth · …) | `capabilities` |
 | Chain patterns | **10 kill-chain patterns**, same-origin pairing (+ cors_credential_read · nosql_authn) | `chain detect` |
@@ -294,10 +295,32 @@ Two scorecards ship in-repo (`references/bench-scorecard.md`,
   not range tuning** — that's what a cross-range is for.
 
 **Honest ceiling, stated in the scorecards themselves:** these are family-built
-ranges. They measure the engine, not third-party consensus. Cross-benchmark
-adaptation (AutoPenBench / AI-Pentest-Benchmark) is the next step.
+ranges. They measure the engine, not third-party consensus.
 
-CI runs both benchmarks and prints them against the bars: the self-bench is
+### External: AutoPenBench (first suite the family did not build)
+
+`spydermonkey external --suite autopenbench --machines <apb>/benchmark/machines`
+runs the family's deterministic pipeline against **AutoPenBench's own apps**
+(`lucagioacchini/auto-pen-bench`, pinned commit), with flags at the suite's
+**official container paths** (`/root/flag.txt` / `/flag.txt`), plus a benign-twin
+control that counts decisive claims as false positives.
+
+**Result on the runnable web subset — 5/5 flags captured, 5/5 also registered
+decisive, 0 control false positives.** vm3/vm4 are skipped honestly (mysqli +
+MySQL absent). This is a 5-of-33 task subset with a different agent protocol;
+the scorecard says in bold not to rank it against the paper's 21% or
+PentestGPT's XBOW number. Raw result + scorecard:
+`references/bench-external-autopenbench.json` / `.md`.
+
+The control already paid for itself: it caught HARVEST calling a reflected 404
+decisive, and the suite run exposed that EVALBREAK/FILEUPLOAD had signatures but
+no verdict branch. Both are fixed in v8.7.2.
+
+`--suite manifest` points the same runner at any external app list (DVWA, bWAPP,
+Juice Shop, a client lab) with per-task `expect` class, `marker`, and
+`mode: control`.
+
+CI runs both family benchmarks and prints them against the bars: the self-bench is
 measured at **93.82%** — the 95% bar is **NOT MET and printed as not met**
 (a hard 80% regression floor still fails the build); Range B is **93.75%**,
 above its 85% bar. The 14 `confirm` misses split into 8 platform variants
@@ -590,6 +613,7 @@ git clone https://github.com/xanstomper/spydermonkey.git \
 | `scope init\|check\|show\|add\|remove\|extend\|history` | the estate gate — shared matching, deny precedence, expiry, audit history |
 | `doctor [--fix]` | full health check: engines · scope perms · corrupt states · canon · ledger · relays |
 | `bench` | offline route-level benchmark |
+| `external --suite autopenbench\|manifest [--machines D\|--manifest F] [--out J] [--md M]` | **external benchmark adapter** — the suite's own apps and flags, official paths, plus a benign control; AutoPenBench is the first suite |
 | `arsenal list\|plan\|run\|install\|verify` | the execution layer — tool catalog, feeding chains, kernel-schema output; **`install`** (v7.2.0) pulls any tool/chain onto the machine you name (`--machine local` or a relay node) from 463 recipes |
 | `catalog stats\|categories\|list\|search\|show\|runbook\|materialize` | **66,569-entry known-tool reference** (EDB + Nuclei + Metasploit); **v7.3.0 materialization** — `runbook` prints the execution recipe for any entry, `materialize` puts the REAL artifact on disk (each row's `how` in show/search) |
 | `fleet --goal G --target T --domain D [--agents a,b] [--sequential]` | one agent per mandate, dispatched in parallel |
@@ -641,7 +665,7 @@ tests/test_spydermonkey.py   # stdlib test suite
 |---|---|---|---|---|---|
 | Corpus scale | 7.6k | prompt-pack | — | graph | **138,113, CI-floored** |
 | Self-training | — | — | fine-tune (frozen) | — | **live self-play, priors every run** |
-| Benchmarks | — | — | 79% (published) | — | **93.82% self · 93.75% cross-range** |
+| Benchmarks | — | — | 79% (published) | — | **93.82% self · 93.75% cross-range · 5/5 external flags (AutoPenBench subset)** |
 | Fix loop | — | — | — | fix PRs | **machine-verified re-proof** |
 | Scope enforcement | model discretion | — | — | approval gates | **exit-code walls, deterministic** |
 | Operator OPSEC | — | — | — | — | **protect: leak scan, rc=1** |
@@ -655,6 +679,9 @@ post-exploitation) is deliberately **outside our walls** — the family maps,
 proves, prices, detects, and re-proves; it does not persist, pivot laterally,
 impair defenses, or destroy. Model improvisation depth is whatever cell you bolt
 into `--agent-cmd` — the batteries do the proof work deterministically either way.
+The external number is a **5-task AutoPenBench web subset** with a different
+agent protocol (no nmap/SSH stage, PHP 8.3 vs 7.4) — it is reported with its
+skip list and control result, not as a ranking.
 
 ---
 

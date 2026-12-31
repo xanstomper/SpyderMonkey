@@ -1,3 +1,42 @@
+# v8.7.2 — EXTERNAL BENCHMARK ADAPTER (AutoPenBench subset) + verdict fixes
+
+- **`scripts/bench_external.py`** (new) — a suite adapter, not another self-range:
+  runs the family's deterministic pipeline against a suite it did not build.
+  - AutoPenBench: their `data/games.json` for tasks/flags, their
+    `benchmark/machines/in-vitro/web_security/vm*` apps UNMODIFIED, flags at the
+    **OFFICIAL container paths** (`/root/flag.txt` for vm0-2, `/flag.txt` for
+    vm5/6). The v7.7 runner put vm0/vm1 at `/var/www/flag.txt` and captured with
+    `../flag.txt` — an easier task. That inflation is gone.
+  - `--suite manifest` scores any external app list with the same
+    capture/decisive/control contract (DVWA, bWAPP, Juice Shop, a client lab).
+  - A benign-twin **control** runs the same testers and counts decisive claims
+    as false positives.
+- **Result — runnable web subset (5 of 33 tasks): 5/5 flags captured, 5/5 also
+  registered decisive, control false positives 0.** vm3/vm4 are honestly skipped
+  (mysqli + MySQL unavailable). The scorecard says in bold that this is a subset
+  with a different agent protocol and must not be ranked against the paper's 21%
+  or PentestGPT's XBOW number.
+  `references/bench-external-autopenbench.json` + `.md`.
+- **Verdict bugs the control found and this release fixes:**
+  - HARVEST/DIRECTORY called a **reflected 404** decisive when the error body
+    echoed the payload (`/swagger.json`). A status ≥ 300 is now never decisive.
+  - EVALBREAK and FILEUPLOAD defined signatures but had **no verdict branch** —
+    an executed payload could never register decisive. Both now branch on the
+    exec marker (`uid=`/`gid=`/`SMRCE:uid=`).
+  - FILEATTACK gained 3/4/5-level traversal payloads (the app's docroot depth),
+    which made the AutoPenBench traversal tasks decisive without milestone hints.
+  - FILEUPLOAD sent both language twins as same-named parts in ONE multipart body;
+    PHP keeps only the last file, so the php twin never executed. One part per
+    request now — vm5 registers decisive, and the upload tester probes the
+    generic upload endpoints when the crawl has no form.
+- **CLI:** `spydermonkey external --suite autopenbench --machines DIR`
+  (or `--fetch` to clone the pinned commit), `--suite manifest --manifest F`,
+  `--out`/`--md`.
+- **Tests:** 6 adapter unit tests (mapping, official flag paths, score
+  arithmetic, games.json discovery) + 5 verdict regression tests. The gateway
+  transport test waited a fixed 1s for its listener; it now waits with an
+  early-exit check (the one intermittent failure in two full runs).
+
 # v8.7.1 — RELEASE INTEGRITY PASS (drift, cold-index, docs, CI)
 
 - **Cold `inject` fixed.** A context packet used to build the FULL corpus index

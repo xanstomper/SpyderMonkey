@@ -47,7 +47,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "8.7.1"
+VERSION = "8.7.2"
 CLASSES = ["idor", "bola", "xss", "sqli", "ssrf", "auth-bypass",
            "info-disclosure", "redirect", "cors", "headers"]
 

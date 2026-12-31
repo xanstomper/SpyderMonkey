@@ -21,7 +21,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "8.7.1"
+VERSION = "8.7.2"
 ALL_CLASSES = ["idor", "bola", "xss", "sqli", "ssrf", "auth-bypass",
                "info-disclosure", "redirect", "cors", "headers", "fossil"]
 

@@ -49,6 +49,7 @@ def main() -> int:
         route = _json(["scripts/spydermonkey.py", "bench", "--json"])
         bench = _load(REPO / "references" / "bench-result.json")
         bench_b = _load(REPO / "references" / "bench-result-b.json")
+        ext = _load(REPO / "references" / "bench-external-autopenbench.json")
     except Exception as e:
         print(f"✗ DOCS AUDIT could not measure: {e}")
         return 1
@@ -70,6 +71,11 @@ def main() -> int:
         "route_done": str(route.get("passed")),
         "route_total": str(route.get("total")),
         "route_pct": f"{float(route.get('accuracy', 0)):g}",
+        "ext_captured": str(ext.get("captured", 0)),
+        "ext_run": str(ext.get("tasks_run", 0)),
+        "ext_decisive": str(ext.get("confirmed_tasks", 0)),
+        "ext_fp": str(ext.get("control", {}).get("false_positives", 0)),
+        "ext_suite_total": str(ext.get("suite", {}).get("tasks_in_suite", 0)),
     }
     expected = {
         "corpus_k": str(round(live["corpus"] / 1000)),
@@ -87,6 +93,11 @@ def main() -> int:
         "route_total": live["route_total"],
         "route_pct": live["route_pct"],
         "exec_total": live["exec_total"],
+        "ext_captured": live["ext_captured"],
+        "ext_run": live["ext_run"],
+        "ext_decisive": live["ext_decisive"],
+        "ext_fp": live["ext_fp"],
+        "ext_suite_total": live["ext_suite_total"],
     }
 
     checks = [
@@ -113,7 +124,10 @@ def main() -> int:
         (README, r"Self-bench — ([\d.]+)% \((\d+)/(\d+)\)",
          ["self_pct", "self_done", "self_total"]),
         (README, r"Cross-range — ([\d.]+)% on Range B", ["cross_pct"]),
-        (README, r"\| Benchmarks \|.*\*\*([\d.]+)% self · ([\d.]+)% cross-range\*\*",
+        (README, r"\| External benchmark \| \*\*(\d+)/(\d+) flags · (\d+)/(\d+) decisive · (\d+) control FP\*\*.*?\((\d+) of (\d+) tasks",
+         ["ext_captured", "ext_run", "ext_decisive", "ext_run", "ext_fp",
+          "ext_run", "ext_suite_total"]),
+        (README, r"\| Benchmarks \|.*\*\*([\d.]+)% self · ([\d.]+)% cross-range",
          ["self_pct", "cross_pct"]),
         (README, r"Route bench: \*\*(\d+)/(\d+) = ([\d.]+)%\*\*",
          ["route_done", "route_total", "route_pct"]),

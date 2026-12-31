@@ -1,7 +1,7 @@
 ---
 name: spydermonkey
 description: "Trigger `spydermonkey`. SPYDERMONKEY — master dispatcher of the HolyShit family: the tree, the router, the full pipeline. Any agent, one skill, the whole war."
-version: 8.7.1
+version: 8.7.2
 author: Hermes Agent
 license: MIT
 platforms: [linux]
@@ -136,7 +136,10 @@ MAP — 80,517 corpus files mapped to 32 MITRE ATT&CK techniques via the
 skilltree bindings; 228× Atomic Red Team's 353-test library, ART count
 fetched live) · **`bench_public.py suite`** (v7.0 — milestone-scored suite
 harness, AutoPenBench-shape recon/initial_access/objective, accepts external
-public-suite files) · `fleet`
+public-suite files) · **`bench_external.py`** (v8.7.2 — THE EXTERNAL LANE:
+AutoPenBench's own apps and OFFICIAL flag paths, plus `--suite manifest` for any
+other external suite; capture and decisive claims scored separately, with a
+benign control — `spydermonkey external`) · `fleet`
 (parallel multi-agent dispatch, one agent per mandate) · `bench_live.py`
 (exploitation-level bench, throwaway HOME, localhost lab) · `mcp_server.py`
 (the family as 446 MCP tools) · `skilltree.py` (the technique library: 1,150 base

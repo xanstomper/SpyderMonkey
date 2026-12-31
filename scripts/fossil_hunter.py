@@ -35,7 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proof_engine import http_request, scope_ok  # noqa: E402
 
-VERSION = "8.7.1"
+VERSION = "8.7.2"
 
 SUBDOMAIN_WORDLIST = """www mail ftp smtp pop imap webmail admin panel cp cpanel whm
 plesk vestacp phpmyadmin adminer db database mysql postgres redis mongo elastic
